@@ -25,7 +25,7 @@ IntegrationTesting_Add_Test(
                     CrsfCore_Lib        # module under test
                     Usart_Lib           # physical layer (USART MCAL)
                     Gpio_Lib            # RX pin pull-up
-                    Tim_Lib             # 1 ms time base of CRSF tasks (TIM2), debug halt detection (TIM6)
+                    Tim_Lib             # 1 ms time base of CRSF tasks (TIM2), debug halt detection (TIM6, MCU without TIM6: TIM5)
                     Nvic_Lib            # reset of test case repeated after debug halt
     TIMEOUT         90
     CASE_TIMEOUT    15

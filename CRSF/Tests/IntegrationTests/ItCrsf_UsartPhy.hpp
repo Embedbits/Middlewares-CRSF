@@ -39,11 +39,15 @@ typedef struct
 {
     usart_PeriphId_t     Bus;            /**< USART peripheral                        */
     usart_TxPin_t        TxPin;          /**< TX pin                                  */
-    usart_RxPin_t        RxPin;          /**< RX pin                                  */
-    gpio_PortId_t        RxGpioPort;     /**< GPIO port of RX pin (pull-up)           */
-    gpio_PinId_t         RxGpioPin;      /**< GPIO pin of RX pin (pull-up)            */
-    usart_DmaChannelId_t TxDmaChannel;   /**< GPDMA1 channel of transmission (DMA)    */
-    usart_DmaChannelId_t RxDmaChannel;   /**< GPDMA1 channel of reception (DMA)       */
+    usart_RxPin_t        RxPin;          /**< RX pin (its GPIO gets a pull-up)        */
+#if defined(USART_DMA_CODE_UNUSED)
+    /* STM32F4 / F7 / L4: the DMA stream or channel of the bus is one code of the Usart MCAL */
+    usart_TxDma_t        TxDma;          /**< DMA stream / channel of transmission    */
+    usart_RxDma_t        RxDma;          /**< DMA stream / channel of reception       */
+#else
+    usart_DmaChannelId_t TxDmaChannel;   /**< DMA1 / GPDMA1 channel of transmission   */
+    usart_DmaChannelId_t RxDmaChannel;   /**< DMA1 / GPDMA1 channel of reception      */
+#endif
 }   itCrsf_PortConfig_t;
 
 /* ========================= SYMBOLIC CONSTANTS ============================= */

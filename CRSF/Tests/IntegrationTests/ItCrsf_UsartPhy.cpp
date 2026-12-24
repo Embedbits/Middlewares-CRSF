@@ -160,11 +160,16 @@ void ItCrsf::UsartPhy::PhyInit( void )
     dataConfig.RxBufferSize       = rxBufferSize;
     dataConfig.RxBufferMode       = USART_BUFFER_MODE_CIRCULAR;
     dataConfig.RxEndMode          = USART_RX_END_NONE;
+#if defined(USART_DMA_CODE_UNUSED)
+    dataConfig.TxDma              = hwConfig.TxDma;
+    dataConfig.RxDma              = hwConfig.RxDma;
+#else
     dataConfig.TxDmaPeriphId      = USART_DMA_PERIPH_1;
     dataConfig.TxDmaChannelId     = hwConfig.TxDmaChannel;
-    dataConfig.TxDmaPriority      = USART_DMA_PRIORITY_LOW;
     dataConfig.RxDmaPeriphId      = USART_DMA_PERIPH_1;
     dataConfig.RxDmaChannelId     = hwConfig.RxDmaChannel;
+#endif
+    dataConfig.TxDmaPriority      = USART_DMA_PRIORITY_LOW;
     dataConfig.RxDmaPriority      = USART_DMA_PRIORITY_HIGH;
     dataConfig.IrqPriority        = itCrsf_PhyIrqPriority;
     dataConfig.TxCompleteCallback = itCrsf_PhyCallbacks[ phyPort ].TxComplete;
@@ -195,7 +200,11 @@ void ItCrsf::UsartPhy::PhyInit( void )
 
     if( USART_REQUEST_OK == initState )
     {
-        initState = ( GPIO_REQUEST_OK == Gpio_Set_PinPull( hwConfig.RxGpioPort, hwConfig.RxGpioPin, GPIO_PIN_PULL_UP ) ) ?
+        /* GPIO port and pin of the RX pin from its code of the Usart MCAL */
+        const gpio_PortId_t rxPort = (gpio_PortId_t)USART_BIT_MASK_DECODE_PORT( (uint32_t)hwConfig.RxPin );
+        const gpio_PinId_t  rxPin  = (gpio_PinId_t)USART_BIT_MASK_DECODE_PIN( (uint32_t)hwConfig.RxPin );
+
+        initState = ( GPIO_REQUEST_OK == Gpio_Set_PinPull( rxPort, rxPin, GPIO_PIN_PULL_UP ) ) ?
                     USART_REQUEST_OK : USART_REQUEST_ERROR;
     }
     else
