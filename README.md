@@ -27,18 +27,18 @@ registers.
  Application (callbacks, parameter table, periodic telemetry)
           |
  +--------v-------------------------------------------------------+
- | AppLayer  AppCore -> FrameHandler (RcChannels, TelemetryRx,     |  Crsf_App*.hpp
+ | AppLayer  AppCore -> FrameHandler (RcChannels, TelemetryRx,     |  Crsf_App*_Port.hpp
  |                                    Params, Commands, custom)    |
  |           TelemetryTx, Codec (PayloadWriter / PayloadReader)    |
  +--------^-------------------------------------------------------+
           | crsf_Frame_t (type, dest, orig, payload)
  +--------v-------------------------------------------------------+
- | TransportLayer  frame search / check (sync, length, CRC 0xD5),  |  Crsf_TL.hpp
- |                 transmit queue, statistics; Crc8                |  Crsf_Crc.hpp
+ | TransportLayer  frame search / check (sync, length, CRC 0xD5),  |  Crsf_TL_Port.hpp
+ |                 transmit queue, statistics; Crc8                |  Crsf_Crc_Port.hpp
  +--------^-------------------------------------------------------+
           | byte stream
  +--------v-------------------------------------------------------+
- | PhysicalLayer   interface implemented by application            |  Crsf_Phy.hpp
+ | PhysicalLayer   interface implemented by application            |  Crsf_Phy_Port.hpp
  +----------------------------------------------------------------+
 ```
 
@@ -61,14 +61,46 @@ registers.
   broadcast) and runs handler tasks. Implements `Crsf::FrameSender` - origin of
   extended frames is own device address.
 
+### Module structure
+
+Every module of the stack has the file structure of an EmBi Mcal module:
+
+| File             | Content                                                                          |
+|------------------|----------------------------------------------------------------------------------|
+| `<Mod>_Port.hpp` | Public functionality - the class(es) of the module, included by the user         |
+| `<Mod>_Types.h`  | Types of the module, C compatible (also for C HAL and callbacks), doxygen group  |
+| `<Mod>.hpp`      | Internal declarations used only by the module                                    |
+| `<Mod>.cpp`      | Implementation                                                                   |
+
+| Module                | Layer          | Content                                                                         |
+|-----------------------|----------------|---------------------------------------------------------------------------------|
+| `Crsf_Phy`            | PhysicalLayer  | `Crsf::PhysicalLayer` (interface implemented by the user, no `.cpp`)            |
+| `Crsf_Crc`            | TransportLayer | `Crsf::Crc8`                                                                    |
+| `Crsf_TL`             | TransportLayer | `Crsf::TransportLayer`                                                          |
+| `Crsf_App`            | AppLayer       | `Crsf::AppLayer::AppCore`, `Crsf::FrameSender`, `FrameObserver`, `FrameHandler` |
+| `Crsf_App_Codec`      | AppLayer       | `Crsf::PayloadWriter`, `Crsf::PayloadReader`, `Crsf::Codec`, payload structures |
+| `Crsf_App_RcChannels` | AppLayer       | `Crsf::AppLayer::RcChannels`                                                    |
+| `Crsf_App_Telemetry`  | AppLayer       | `Crsf::AppLayer::TelemetryRx`, `Crsf::AppLayer::TelemetryTx`                    |
+| `Crsf_App_Params`     | AppLayer       | `Crsf::AppLayer::Params`                                                        |
+| `Crsf_App_Commands`   | AppLayer       | `Crsf::AppLayer::Commands`                                                      |
+| `Crsf_App_Bridge`     | AppLayer       | `Crsf::AppLayer::Bridge`                                                        |
+
+`Crsf_Types.h` contains only the types shared by all modules (request /
+function / flag states, device addresses, frame types, `crsf_Frame_t`). The
+headers of the previous version (`Crsf_TL.hpp`, `Crsf_App.hpp`,
+`Crsf_App_Types.hpp`, ...) are internal headers now or they do not exist - a
+handler module copied into a project before this change includes
+`<Mod>_Port.hpp` instead.
+
 ## Integration (flight controller)
 
-The complete working integration is in [Example](Example) - see
-`Example/CRSFApp.cpp`.
+The complete working integration is in [Template/App](Template/App) - see
+`Template/App/CRSFApp.cpp`.
 
 1. **Implement the physical layer** - derive from `Crsf::PhysicalLayer`
-   (example: `Example/CRSFApp_PhyUsart.cpp` over the C interface
-   `Example/CRSFApp_Hal.h`).
+   (template: `Template/App/CRSFApp_PhyUsart.cpp` over the C interface
+   `CRSFApp_Hal_Port.h` of the Hal, templates of the MCU families in
+   `Template/Hal/<family>` - USART of Mcal with DMA).
 2. **Describe application data** - telemetry callbacks, parameters, commands:
 
    ```cpp
@@ -217,6 +249,11 @@ frame.OrigAddr, ... )`. Payload helpers: `Crsf::PayloadReader` /
 * Battery sensor units: specification states LSB 10 uV / 10 uA, common
   implementations (Betaflight, EdgeTX) use 0.1 V / 0.1 A. The module transports
   raw values.
+* Signed fields of the specification (int8 / int16 / int32: SNR, coordinates,
+  speeds, angles, battery voltage and current, timing correction offset, ...)
+  are carried as unsigned values with offset 2^(n-1) - the wire value XOR the
+  sign bit, eg. SNR -10 dB = 0x76, latitude 0 degree = 0x80000000. A zeroed
+  payload structure therefore holds the lowest values of these fields.
 * Vertical speed unpacking formula in the specification has a misplaced
   parenthesis; `Codec::Get_VerticalSpeedCmS` implements the exact inverse
   `(e^(|p| * 0.026) - 1) * 100`.
@@ -231,59 +268,78 @@ frame.OrigAddr, ... )`. Payload helpers: `Crsf::PayloadReader` /
 The component is located in `Middlewares/Core/CRSF` of the project:
 
 ```text
+Bsp/Hal/
+└── CRSFApp/                 Hal of the handler module - created from Template/Hal/<family>,
+    │                        owned by the project, never overwritten (library CRSFApp_Hal_Lib)
+    ├── CMakeLists.txt
+    ├── CRSFApp_Hal.c        (USART of Mcal with DMA, circular reception buffer)
+    ├── CRSFApp_Hal.h        (resources of the CRSF port - adapt to the board)
+    ├── CRSFApp_Hal_Port.h   (CRSFApp_Hal_Init / _Set_TxStart / _Get_TxStatus / _Get_RxData)
+    ├── CRSFApp_Hal_Types.h
+    └── Tests/               Unit tests (Usart mocked) and integration tests (UART_PAIR)
 Middlewares/
-├── CRSFApp/                 Project handler module - created from Example/,
+├── CRSFApp/                 Project handler module - created from Template/App,
 │   │                        owned by the project, never overwritten
 │   ├── CMakeLists.txt
 │   ├── CRSFApp.cpp          (stack composition, configuration)
+│   ├── CRSFApp.h
 │   ├── CRSFApp_Port.h       (CRSFApp_Init / CRSFApp_Task / CRSFApp_Get_...)
-│   ├── CRSFApp_PhyUsart.*   (physical layer over CRSFApp_Hal.h)
-│   └── CRSFApp_Hal.h        (hardware interface - implement for the board)
+│   ├── CRSFApp_Types.h
+│   └── CRSFApp_PhyUsart.*   (physical layer over CRSFApp_Hal_Port.h)
 └── Core/CRSF/               This repository
-    ├── CMakeLists.txt       Creates the handler module, adds the stack and
-    │                        the handler module to the build
-    ├── Example/             Handler module template (library CRSFApp_Lib)
+    ├── CMakeLists.txt       Creates the handler module and the Hal, adds the
+    │                        stack, the handler module and the Hal to the build
+    ├── Template/
+    │   ├── App/             Template of the handler module
+    │   └── Hal/<family>/    Hal templates STM32F4, F7, G4, H5, H7 (also H7R/S), L4, U3, U5
     └── CRSF/                CRSF stack library (CrsfCore_Lib)
         ├── CMakeLists.txt   Library, documentation and unit tests
         ├── AppLayer/
         ├── TransportLayer/
         ├── PhysicalLayer/
-        └── Tests/UnitTests/ Host unit tests
+        └── Tests/           Host unit tests, integration tests
 ```
 
 The stack is built by `CRSF/CMakeLists.txt` as library `CrsfCore_Lib`
 (public include directories `AppLayer`, `TransportLayer`, `PhysicalLayer`).
 
-The component creates and wires its handler module itself: the middleware
-import of EmBi platform does not scaffold a handler module for a component
-with `Example/` and writes no line for it into `Middlewares.cmake`. During
-project configuration the root `CMakeLists.txt` checks the handler module
-folder `Middlewares/CRSFApp`:
+The component creates and wires its handler module and its Hal itself.
+During project configuration the root `CMakeLists.txt` checks the handler
+module folder `Middlewares/CRSFApp`:
 
 | State of the project                                                         | Action                                     |
 |------------------------------------------------------------------------------|--------------------------------------------|
 | `CRSFApp/CRSFApp.cpp` exists (example already copied)                        | nothing                                    |
 | Handler module of an older version `CRSF/Crsf_Example.cpp`                   | `CRSFApp` is not created, warning printed  |
-| Unmodified scaffold of an older import (`CRSFApp.c`, empty `CRSFApp_Task`)   | scaffold is replaced by the example        |
-| `CRSFApp` does not exist or it is empty                                      | example is copied                          |
+| Unmodified scaffold of an older import (`CRSFApp.c`, empty `CRSFApp_Task`)   | scaffold is replaced by the template       |
+| `CRSFApp` does not exist or it is empty                                      | template is copied                         |
 | Anything else (handler module of the project)                                | nothing, warning is printed                |
 
 The handler module (folder with `CMakeLists.txt`) is added to the build by the
 root `CMakeLists.txt` of the component, after the stack library
 `CrsfCore_Lib`. A project imported by an older middleware import has the line
 `add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/CRSFApp)` in `Middlewares.cmake` -
-the handler module is then added by that line, not by the component. The
-handler module requires implementation of `CRSFApp_Hal.h` (USART / DMA
-driver) by the application. When the component is not located in
-`Middlewares/Core` or when it is configured by standalone unit testing
-(`UNIT_TEST_MODULE_PATH`), no handler module is created.
+the handler module is then added by that line, not by the component. When
+the component is not located in `Middlewares/Core` or when it is configured
+by standalone unit testing (`UNIT_TEST_MODULE_PATH`), no handler module is
+created.
+
+Together with the handler module the Hal of the project `Bsp/Hal/CRSFApp` is
+created from the Hal template of the MCU family (`Template/Hal/<family>`
+including its tests) if the folder does not exist, and it is added to the
+build unless `Bsp/Hal` of the project adds it. The template uses USART1 (TX
+PA9, RX PA10) with DMA - adapt the resources in `CRSFApp_Hal.h` to the board.
+For an MCU family without template the Hal (`CRSFApp_Hal_Port.h`, library
+`CRSFApp_Hal_Lib`) is implemented by the project. A Hal created before the
+Hal module of this version (`STM32H5.c`, `CRSFApp_Hal.h` with the functions)
+is replaced by deleting the folder.
 
 The handler module of an older version of the component (`Middlewares/CRSF`,
 files `Crsf_Example.*`, `Crsf_Hal.h`, `Crsf_Phy_Usart.*`, functions
 `CrsfExample_*`, `Crsf_Hal_*`) is migrated by renaming it to `CRSFApp`
-(`CRSFApp.cpp`, `CRSFApp_Port.h`, `CRSFApp_Hal.h`, `CRSFApp_PhyUsart.*`,
-functions `CRSFApp_*`, `CRSFApp_Hal_*`, library `CRSFApp_Lib`) or by deleting
-it to get the new example.
+(`CRSFApp.cpp`, `CRSFApp_Port.h`, `CRSFApp_PhyUsart.*`, functions
+`CRSFApp_*`, `CRSFApp_Hal_*` of the Hal, library `CRSFApp_Lib`) or by
+deleting it to get the new template.
 
 Footprint (arm-none-eabi-g++ 14.3, Cortex-M33, `-Os`): approx. 9.7 kB flash for
 the module, no static RAM (objects are instantiated by the application; the

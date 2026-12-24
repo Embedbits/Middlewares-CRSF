@@ -7,7 +7,7 @@
 
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
-#include "Crsf_Crc.hpp"                     /* Code under test                */
+#include "Crsf_Crc_Port.hpp"                /* Code under test                */
 #include "UtCrsf_FakePhy.hpp"               /* Specification tables           */
 /* ======================== EXPORTED FUNCTIONS ============================== */
 
@@ -46,7 +46,7 @@ void Ut_Crc_CommandTable_EqualsSpecification( void )
 /** CRC-8/DVB-S2 (polynomial 0xD5) check value of "123456789" is 0xBC */
 void Ut_Crc_Frame_StandardCheckValue( void )
 {
-    const uint8_t data[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+    uint8_t       data[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
 
     TEST_ASSERT_EQUAL_HEX8( 0xBCu, Crsf::Crc8::frameCrc.Get_Crc( data, sizeof( data ) ) );
 }
@@ -55,7 +55,7 @@ void Ut_Crc_Frame_StandardCheckValue( void )
 /** Command CRC equals specification table implementation */
 void Ut_Crc_Command_EqualsSpecificationAlgorithm( void )
 {
-    const uint8_t data[] = { 0x32, 0xC8, 0xEA, 0x01, 0x01, 0x55, 0xAA };
+    uint8_t       data[] = { 0x32, 0xC8, 0xEA, 0x01, 0x01, 0x55, 0xAA };
 
     TEST_ASSERT_EQUAL_HEX8( UtCrsf::SpecCommandCrc8( data, sizeof( data ) ),
                             Crsf::Crc8::commandCrc.Get_Crc( data, sizeof( data ) ) );
@@ -65,7 +65,7 @@ void Ut_Crc_Command_EqualsSpecificationAlgorithm( void )
 /** Calculation in parts gives the same result as in one step */
 void Ut_Crc_Update_ContinuesCalculation( void )
 {
-    const uint8_t data[] = { 0x16, 0xE0, 0x03, 0x1F, 0xF8, 0xC0, 0x07, 0x3E };
+    uint8_t       data[] = { 0x16, 0xE0, 0x03, 0x1F, 0xF8, 0xC0, 0x07, 0x3E };
 
     const uint8_t partCrc = Crsf::Crc8::frameCrc.Get_Crc( data, 3u );
 
@@ -76,7 +76,7 @@ void Ut_Crc_Update_ContinuesCalculation( void )
 
 void Ut_Crc_EmptyBufferReturnsInitValue( void )
 {
-    const uint8_t data[] = { 0x55 };
+    uint8_t       data[] = { 0x55 };
 
     TEST_ASSERT_EQUAL_HEX8( 0x00u, Crsf::Crc8::frameCrc.Get_Crc( data, 0u ) );
 }

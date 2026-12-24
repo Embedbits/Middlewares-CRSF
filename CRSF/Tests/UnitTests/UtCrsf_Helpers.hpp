@@ -11,8 +11,8 @@
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
 #include "UtCrsf_FakePhy.hpp"               /* Fake physical layer            */
-#include "Crsf_App.hpp"                     /* Application layer core         */
-#include "Crsf_TL.hpp"                      /* Transport layer                */
+#include "Crsf_App_Port.hpp"                /* Application layer core         */
+#include "Crsf_TL_Port.hpp"                 /* Transport layer                */
 /* ========================= SYMBOLIC CONSTANTS ============================= */
 
 namespace UtCrsf
@@ -43,7 +43,7 @@ namespace UtCrsf
      *
      * \return Parsed frame
      */
-    static inline parsedFrame_t Parse_Tx( const txRecord_t &record, bool extended )
+    static inline parsedFrame_t Parse_Tx( txRecord_t &record, crsf_FlagState_t extended )
     {
         parsedFrame_t parsed = {};
 
@@ -55,7 +55,7 @@ namespace UtCrsf
         parsed.Sync = record.Data[ 0 ];
         parsed.Type = record.Data[ 2 ];
 
-        if( extended )
+        if( CRSF_FLAG_ACTIVE == extended )
         {
             TEST_ASSERT_TRUE( 6u <= record.Length );
 

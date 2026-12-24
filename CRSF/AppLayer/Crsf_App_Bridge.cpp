@@ -1,12 +1,14 @@
 /**
  * \author Mr.Nobody
  * \file Crsf_App_Bridge.cpp
- * \ingroup Crsf
+ * \ingroup Crsf_App_Bridge
  * \brief CRSF bridge - forwarding of frames between two CRSF ports.
  */
 
 /* ============================= INCLUDES =================================== */
 #include "Crsf_App_Bridge.hpp"              /* Self include                   */
+#include "Crsf_App_Bridge_Port.hpp"         /* Own port file include          */
+#include "Crsf_App_Bridge_Types.h"          /* Module types definitions       */
 /* ============================= TYPEDEFS =================================== */
 
 /* ======================= FORWARD DECLARATIONS ============================= */
@@ -44,22 +46,32 @@ Crsf::AppLayer::Bridge::Bridge( TransportLayer &portA, TransportLayer &portB ) :
  */
 void Crsf::AppLayer::Bridge::Task( crsf_Time_t taskTime )
 {
-    for( uint8_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
+    for( crsf_PortIndex_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
     {
         ports[ portIndex ]->Task( taskTime );
     }
 
-    for( uint8_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
+    for( crsf_PortIndex_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
     {
-        crsf_Frame_t frame       = {};
-        uint8_t      framesCount = 0u;
+        crsf_Frame_t     frame   = {};
+        crsf_FlagState_t reading = CRSF_FLAG_ACTIVE;
 
-        for( ; ( framesPerTaskMax > framesCount                          ) &&
-               ( CRSF_REQUEST_OK  == ports[ portIndex ]->Get_Frame( frame ) ); )
+        for( crsf_FrameCount_t framesCount = 0u;
+             ( framesPerTaskMax > framesCount ) &&
+             ( CRSF_FLAG_ACTIVE == reading    );
+             framesCount++ )
         {
-            Forward_Frame( frame, static_cast<crsf_BridgePort_t>( portIndex ) );
+            const crsf_RequestState_t frameState = ports[ portIndex ]->Get_Frame( frame );
 
-            framesCount++;
+            if( CRSF_REQUEST_OK == frameState )
+            {
+                Forward_Frame( frame, static_cast<crsf_BridgePort_t>( portIndex ) );
+            }
+            else
+            {
+                /* No other complete frame received on the port */
+                reading = CRSF_FLAG_INACTIVE;
+            }
         }
     }
 }
@@ -74,7 +86,18 @@ void Crsf::AppLayer::Bridge::Task( crsf_Time_t taskTime )
  */
 Crsf::FrameObserver &Crsf::AppLayer::Bridge::Get_PortObserver( crsf_BridgePort_t port )
 {
-    return ( observers[ ( CRSF_BRIDGE_PORT_B == port ) ? CRSF_BRIDGE_PORT_B : CRSF_BRIDGE_PORT_A ] );
+    crsf_BridgePort_t observerPort = CRSF_BRIDGE_PORT_A;
+
+    if( CRSF_BRIDGE_PORT_B == port )
+    {
+        observerPort = CRSF_BRIDGE_PORT_B;
+    }
+    else
+    {
+        observerPort = CRSF_BRIDGE_PORT_A;
+    }
+
+    return ( observers[ observerPort ] );
 }
 
 
@@ -95,9 +118,9 @@ void Crsf::AppLayer::Bridge::Set_Filter( crsf_BridgeFilter_t *filter )
  * Own address is the device address of transport layer of the source port.
  * Broadcast frames are always forwarded.
  *
- * \param skipOwnFrames [in]: True - frames for own device are not forwarded
+ * \param skipOwnFrames [in]: \ref CRSF_FUNCTION_ACTIVE - frames for own device are not forwarded
  */
-void Crsf::AppLayer::Bridge::Set_SkipOwnFrames( bool skipOwnFrames )
+void Crsf::AppLayer::Bridge::Set_SkipOwnFrames( crsf_FunctionState_t skipOwnFrames )
 {
     skipOwn = skipOwnFrames;
 }
@@ -130,7 +153,7 @@ crsf_BridgeStats_t Crsf::AppLayer::Bridge::Get_Stats( crsf_BridgePort_t sourcePo
 /** \brief Resets statistics of both ports */
 void Crsf::AppLayer::Bridge::Reset_Stats( void )
 {
-    for( uint8_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
+    for( crsf_PortIndex_t portIndex = 0u; CRSF_BRIDGE_PORT_CNT > portIndex; portIndex++ )
     {
         stats[ portIndex ] = { 0u, 0u, 0u };
     }
@@ -147,7 +170,7 @@ Crsf::AppLayer::Bridge::PortObserver::PortObserver( Bridge &bridgeObj, crsf_Brid
 
 
 /** \brief Forwards frame received on observed port */
-void Crsf::AppLayer::Bridge::PortObserver::Observe_Frame( const crsf_Frame_t &frame )
+void Crsf::AppLayer::Bridge::PortObserver::Observe_Frame( crsf_Frame_t &frame )
 {
     bridge.Forward_Frame( frame, port );
 }
@@ -159,27 +182,64 @@ void Crsf::AppLayer::Bridge::PortObserver::Observe_Frame( const crsf_Frame_t &fr
  * \param frame      [in]: Received frame
  * \param sourcePort [in]: Port the frame was received on
  */
-void Crsf::AppLayer::Bridge::Forward_Frame( const crsf_Frame_t &frame, crsf_BridgePort_t sourcePort )
+void Crsf::AppLayer::Bridge::Forward_Frame( crsf_Frame_t &frame, crsf_BridgePort_t sourcePort )
 {
-    const crsf_BridgePort_t destPort = ( CRSF_BRIDGE_PORT_A == sourcePort ) ? CRSF_BRIDGE_PORT_B : CRSF_BRIDGE_PORT_A;
-    crsf_BridgeStats_t     &portStats = stats[ sourcePort ];
+    crsf_BridgePort_t destPort = CRSF_BRIDGE_PORT_A;
 
-    const bool ownFrame = ( true                                   == skipOwn          ) &&
-                          ( CRSF_HEADER_EXTENDED                   == frame.HeaderType ) &&
-                          ( ports[ sourcePort ]->Get_DeviceAddr() == frame.DestAddr   );
-
-    if( ( true == ownFrame ) ||
-        ( ( nullptr != bridgeFilter ) && ( CRSF_BRIDGE_DROP == bridgeFilter( &frame, sourcePort ) ) ) )
+    if( CRSF_BRIDGE_PORT_A == sourcePort )
     {
-        portStats.FilteredCnt++;
-    }
-    else if( CRSF_REQUEST_OK == ports[ destPort ]->Send_RawFrame( frame.Raw, frame.RawLen ) )
-    {
-        portStats.ForwardedCnt++;
+        destPort = CRSF_BRIDGE_PORT_B;
     }
     else
     {
-        portStats.OverflowCnt++;
+        destPort = CRSF_BRIDGE_PORT_A;
+    }
+
+    crsf_BridgeStats_t     &portStats = stats[ sourcePort ];
+    const crsf_DeviceAddr_t ownAddr   = ports[ sourcePort ]->Get_DeviceAddr();
+    crsf_FlagState_t        forward   = CRSF_FLAG_ACTIVE;
+
+    if( ( CRSF_FUNCTION_ACTIVE == skipOwn          ) &&
+        ( CRSF_HEADER_EXTENDED == frame.HeaderType ) &&
+        ( ownAddr              == frame.DestAddr   )    )
+    {
+        /* Extended frame addressed to own device */
+        forward = CRSF_FLAG_INACTIVE;
+    }
+    else if( nullptr != bridgeFilter )
+    {
+        const crsf_BridgeDecision_t decision = bridgeFilter( &frame, sourcePort );
+
+        if( CRSF_BRIDGE_DROP == decision )
+        {
+            forward = CRSF_FLAG_INACTIVE;
+        }
+        else
+        {
+            /* Frame passed the application filter */
+        }
+    }
+    else
+    {
+        /* No application filter */
+    }
+
+    if( CRSF_FLAG_INACTIVE == forward )
+    {
+        portStats.FilteredCnt++;
+    }
+    else
+    {
+        const crsf_RequestState_t sendState = ports[ destPort ]->Send_RawFrame( frame.Raw, frame.RawLen );
+
+        if( CRSF_REQUEST_OK == sendState )
+        {
+            portStats.ForwardedCnt++;
+        }
+        else
+        {
+            portStats.OverflowCnt++;
+        }
     }
 }
 

@@ -13,17 +13,17 @@
 #define CRSF_UNITTESTS_UTCRSF_FAKEPHY_HPP
 
 /* ============================= INCLUDES =================================== */
-#include "Crsf_Phy.hpp"                     /* Physical layer interface       */
-#include "Crsf_Types.h"                     /* Module types definition        */
+#include "Crsf_Phy_Port.hpp"                /* Physical layer interface       */
+#include "Crsf_Phy_Types.h"                 /* Physical layer types           */
 /* ============================= TYPEDEFS =================================== */
 
 namespace UtCrsf
 {
     /** Frame CRC (polynomial 0xD5) by table from specification */
-    uint8_t SpecCrc8( const uint8_t *data, uint16_t len );
+    uint8_t SpecCrc8( uint8_t * const data, uint16_t len );
 
     /** Command CRC (polynomial 0xBA) by table from specification */
-    uint8_t SpecCommandCrc8( const uint8_t *data, uint16_t len );
+    uint8_t SpecCommandCrc8( uint8_t * const data, uint16_t len );
 
     /** Frame CRC table from specification */
     extern const uint8_t SpecCrcTable[ 256 ];
@@ -43,23 +43,23 @@ namespace UtCrsf
     {
     public:
 
-        void             Set_Transmission_Start  ( const uint8_t *msgBuffer, crsf_MsgLength_t msgLen ) override;
+        void             Set_Transmission_Start  ( uint8_t * const msgBuffer, crsf_MsgLength_t msgLen ) override;
         crsf_TxStatus_t  Get_Transmission_Status ( void ) override;
-        crsf_MsgLength_t Get_RxData              ( uint8_t *buffer, crsf_MsgLength_t maxLen ) override;
+        crsf_MsgLength_t Get_RxData              ( uint8_t * const buffer, crsf_MsgLength_t maxLen ) override;
         void             Set_Baudrate            ( crsf_Baudrate_t baudrate ) override;
         void             PhyInit                 ( void ) override;
 
         /* ------------------------- Test helpers --------------------------- */
 
         /** Appends bytes to received stream */
-        void Inject( const uint8_t *data, uint16_t len );
+        void Inject( uint8_t * const data, uint16_t len );
 
         /** Appends frame with short header (reference CRC) to received stream */
-        void Inject_Frame( uint8_t type, const uint8_t *payload, uint8_t payloadLen, uint8_t syncByte = CRSF_SYNC_BYTE );
+        void Inject_Frame( uint8_t type, uint8_t * const payload, uint8_t payloadLen, uint8_t syncByte = CRSF_SYNC_BYTE_VALUE );
 
         /** Appends frame with extended header (reference CRC) to received stream */
-        void Inject_ExtFrame( uint8_t type, uint8_t dest, uint8_t orig, const uint8_t *payload, uint8_t payloadLen,
-                              uint8_t syncByte = CRSF_SYNC_BYTE );
+        void Inject_ExtFrame( uint8_t type, uint8_t dest, uint8_t orig, uint8_t * const payload, uint8_t payloadLen,
+                              uint8_t syncByte = CRSF_SYNC_BYTE_VALUE );
 
         /** Count of not read bytes of received stream */
         uint16_t Get_RxPending( void ) const;
@@ -89,7 +89,7 @@ namespace UtCrsf
         crsf_TxStatus_t txStatus = CRSF_TX_FINISHED;
 
         /** Transmission is reported as finished immediately */
-        bool txAutoFinish = true;
+        crsf_FlagState_t txAutoFinish = CRSF_FLAG_ACTIVE;
 
         /* Call counters */
         uint32_t txStartCnt = 0u;

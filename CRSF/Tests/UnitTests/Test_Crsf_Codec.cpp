@@ -7,7 +7,7 @@
 
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
-#include "Crsf_App_Codec.hpp"               /* Code under test                */
+#include "Crsf_App_Codec_Port.hpp"          /* Code under test                */
 #include <string.h>                         /* strcmp, memset                 */
 /* ========================== LOCAL VARIABLES =============================== */
 
@@ -31,7 +31,7 @@ void Ut_Codec_HeaderType( void )
 {
     TEST_ASSERT_EQUAL( CRSF_HEADER_SHORT,    Crsf_Get_HeaderType( CRSF_FRAMETYPE_GPS ) );
     TEST_ASSERT_EQUAL( CRSF_HEADER_SHORT,    Crsf_Get_HeaderType( CRSF_FRAMETYPE_RC_CHANNELS_PACKED ) );
-    TEST_ASSERT_EQUAL( CRSF_HEADER_SHORT,    Crsf_Get_HeaderType( 0x27u ) );
+    TEST_ASSERT_EQUAL( CRSF_HEADER_SHORT,    Crsf_Get_HeaderType( static_cast<crsf_FrameType_t>( CRSF_FRAMETYPE_SHORT_HEADER_LAST ) ) );
     TEST_ASSERT_EQUAL( CRSF_HEADER_EXTENDED, Crsf_Get_HeaderType( CRSF_FRAMETYPE_PARAM_PING ) );
     TEST_ASSERT_EQUAL( CRSF_HEADER_EXTENDED, Crsf_Get_HeaderType( CRSF_FRAMETYPE_COMMAND ) );
     TEST_ASSERT_EQUAL( CRSF_HEADER_EXTENDED, Crsf_Get_HeaderType( CRSF_FRAMETYPE_REMOTE ) );
@@ -56,7 +56,7 @@ void Ut_Codec_Writer_BigEndian( void )
     const uint8_t expected[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 'A', 'B', 0x00 };
 
     TEST_ASSERT_EQUAL_UINT8( sizeof( expected ), writer.Get_Length() );
-    TEST_ASSERT_FALSE( writer.Is_Overflow() );
+    TEST_ASSERT_EQUAL( CRSF_FLAG_INACTIVE, writer.Get_OverflowState() );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( expected, payload, sizeof( expected ) );
 }
 
@@ -69,15 +69,15 @@ void Ut_Codec_Writer_OverflowIgnored( void )
     writer.Put_U16( 0x3344u );
 
     TEST_ASSERT_EQUAL_UINT8( 3u, writer.Get_Length() );
-    TEST_ASSERT_TRUE( writer.Is_Overflow() );
+    TEST_ASSERT_EQUAL( CRSF_FLAG_ACTIVE, writer.Get_OverflowState() );
     TEST_ASSERT_EQUAL_HEX8( 0xEEu, payload[ 3 ] );
 }
 
 
 void Ut_Codec_Reader_BigEndianAndUnderflow( void )
 {
-    const uint8_t data[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 'X', 'Y', 0x00, 0x77 };
-    char          text[ 8 ];
+    uint8_t       data[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 'X', 'Y', 0x00, 0x77 };
+    crsf_Text_t   text[ 8 ];
 
     Crsf::PayloadReader reader( data, sizeof( data ) );
 
@@ -86,18 +86,18 @@ void Ut_Codec_Reader_BigEndianAndUnderflow( void )
     reader.Get_String( text, sizeof( text ) );
     TEST_ASSERT_EQUAL_STRING( "XY", text );
     TEST_ASSERT_EQUAL_UINT8( 1u, reader.Get_Remaining() );
-    TEST_ASSERT_FALSE( reader.Is_Underflow() );
+    TEST_ASSERT_EQUAL( CRSF_FLAG_INACTIVE, reader.Get_UnderflowState() );
 
     TEST_ASSERT_EQUAL_HEX16( 0x7700u, reader.Get_U16() );
-    TEST_ASSERT_TRUE( reader.Is_Underflow() );
+    TEST_ASSERT_EQUAL( CRSF_FLAG_ACTIVE, reader.Get_UnderflowState() );
 }
 
 
 /** String without terminator ends with payload, too long string is truncated */
 void Ut_Codec_Reader_StringTruncation( void )
 {
-    const uint8_t data[] = { 'A', 'B', 'C', 'D', 'E' };
-    char          text[ 4 ];
+    uint8_t       data[] = { 'A', 'B', 'C', 'D', 'E' };
+    crsf_Text_t   text[ 4 ];
 
     Crsf::PayloadReader reader( data, sizeof( data ) );
 
@@ -105,7 +105,7 @@ void Ut_Codec_Reader_StringTruncation( void )
 
     TEST_ASSERT_EQUAL_STRING( "ABC", text );
     TEST_ASSERT_EQUAL_UINT8( 0u, reader.Get_Remaining() );
-    TEST_ASSERT_FALSE( reader.Is_Underflow() );
+    TEST_ASSERT_EQUAL( CRSF_FLAG_INACTIVE, reader.Get_UnderflowState() );
 }
 
 /* ------------------------------ RC channels ------------------------------- */
@@ -205,10 +205,10 @@ void Ut_Codec_ChannelConversion( void )
 
 void Ut_Codec_Gps_LayoutAndRoundTrip( void )
 {
-    const crsf_Gps_t gps     = { 0x12345678, -1, 0x0102u, 0x0304u, 0x0506u, 12u };
+    crsf_Gps_t       gps     = { 0x12345678, 0x7FFFFFFFu, 0x0102u, 0x0304u, 0x0506u, 12u };
     crsf_Gps_t       decoded = {};
 
-    const uint8_t expected[] = { 0x12, 0x34, 0x56, 0x78, 0xFF, 0xFF, 0xFF, 0xFF,
+    uint8_t       expected[] = { 0x92, 0x34, 0x56, 0x78, 0xFF, 0xFF, 0xFF, 0xFF,
                                  0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 12u };
 
     TEST_ASSERT_EQUAL_UINT8( sizeof( expected ), Crsf::Codec::Encode_Gps( gps, payload ) );
@@ -228,7 +228,7 @@ void Ut_Codec_Gps_LayoutAndRoundTrip( void )
 
 void Ut_Codec_GpsTime_RoundTrip( void )
 {
-    const crsf_GpsTime_t time    = { 2024, 11, 19, 13, 45, 59, 999 };
+    crsf_GpsTime_t       time    = { 2024, 11, 19, 13, 45, 59, 999 };
     crsf_GpsTime_t       decoded = {};
 
     const crsf_MsgLength_t len = Crsf::Codec::Encode_GpsTime( time, payload );
@@ -249,7 +249,7 @@ void Ut_Codec_GpsTime_RoundTrip( void )
 
 void Ut_Codec_GpsExtended_RoundTrip( void )
 {
-    const crsf_GpsExtended_t ext     = { 3u, -100, 200, -300, 15, 25, 450, 120, 180, 0u, 9u, 14u };
+    crsf_GpsExtended_t       ext     = { 3u, 0x7F9Cu, 200, 0x7ED4u, 15, 25, 450, 120, 180, 0u, 9u, 14u };
     crsf_GpsExtended_t       decoded = {};
 
     const crsf_MsgLength_t len = Crsf::Codec::Encode_GpsExtended( ext, payload );
@@ -257,9 +257,9 @@ void Ut_Codec_GpsExtended_RoundTrip( void )
     TEST_ASSERT_EQUAL_UINT8( Crsf::Codec::gpsExtendedLen, len );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_GpsExtended( payload, len, decoded ) );
     TEST_ASSERT_EQUAL_UINT8( 3u, decoded.FixType );
-    TEST_ASSERT_EQUAL_INT16( -100, decoded.NSpeed );
+    TEST_ASSERT_EQUAL_HEX16( 0x7F9Cu, decoded.NSpeed );
     TEST_ASSERT_EQUAL_INT16( 200, decoded.ESpeed );
-    TEST_ASSERT_EQUAL_INT16( -300, decoded.VSpeed );
+    TEST_ASSERT_EQUAL_HEX16( 0x7ED4u, decoded.VSpeed );
     TEST_ASSERT_EQUAL_INT16( 15, decoded.HSpeedAcc );
     TEST_ASSERT_EQUAL_INT16( 25, decoded.TrackAcc );
     TEST_ASSERT_EQUAL_INT16( 450, decoded.AltEllipsoid );
@@ -272,30 +272,30 @@ void Ut_Codec_GpsExtended_RoundTrip( void )
 
 void Ut_Codec_Vario_RoundTrip( void )
 {
-    const crsf_Vario_t vario   = { -150 };
+    crsf_Vario_t       vario   = { 0x7F6Au };
     crsf_Vario_t       decoded = {};
 
     TEST_ASSERT_EQUAL_UINT8( 2u, Crsf::Codec::Encode_Vario( vario, payload ) );
     TEST_ASSERT_EQUAL_HEX8( 0xFFu, payload[ 0 ] );
     TEST_ASSERT_EQUAL_HEX8( 0x6Au, payload[ 1 ] );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_Vario( payload, 2u, decoded ) );
-    TEST_ASSERT_EQUAL_INT16( -150, decoded.VSpeed );
+    TEST_ASSERT_EQUAL_HEX16( 0x7F6Au, decoded.VSpeed );
 }
 
 
 /** Battery capacity is 24 bit big endian */
 void Ut_Codec_Battery_LayoutAndRoundTrip( void )
 {
-    const crsf_Battery_t battery = { 168, 125, 0x012345u, 87u };
+    crsf_Battery_t       battery = { 0x80A8u, 0x807Du, 0x012345u, 87u };   /* 16.8 V, 12.5 A with offset 32768 */
     crsf_Battery_t       decoded = {};
 
-    const uint8_t expected[] = { 0x00, 0xA8, 0x00, 0x7D, 0x01, 0x23, 0x45, 87u };
+    uint8_t       expected[] = { 0x00, 0xA8, 0x00, 0x7D, 0x01, 0x23, 0x45, 87u };
 
     TEST_ASSERT_EQUAL_UINT8( sizeof( expected ), Crsf::Codec::Encode_Battery( battery, payload ) );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( expected, payload, sizeof( expected ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_Battery( payload, sizeof( expected ), decoded ) );
-    TEST_ASSERT_EQUAL_INT16( 168, decoded.Voltage );
-    TEST_ASSERT_EQUAL_INT16( 125, decoded.Current );
+    TEST_ASSERT_EQUAL_HEX16( 0x80A8u, decoded.Voltage );
+    TEST_ASSERT_EQUAL_HEX16( 0x807Du, decoded.Current );
     TEST_ASSERT_EQUAL_HEX32( 0x012345u, decoded.CapacityUsed );
     TEST_ASSERT_EQUAL_UINT8( 87u, decoded.Remaining );
 }
@@ -303,7 +303,7 @@ void Ut_Codec_Battery_LayoutAndRoundTrip( void )
 
 void Ut_Codec_Battery_CapacityLimitedTo24Bits( void )
 {
-    const crsf_Battery_t battery = { 0, 0, 0x01000000u, 0u };
+    crsf_Battery_t       battery = { 0, 0, 0x01000000u, 0u };
     crsf_Battery_t       decoded = {};
 
     (void)Crsf::Codec::Encode_Battery( battery, payload );
@@ -315,7 +315,7 @@ void Ut_Codec_Battery_CapacityLimitedTo24Bits( void )
 
 void Ut_Codec_BaroAltitude_RoundTrip( void )
 {
-    const crsf_BaroAltitude_t baro    = { 0x88E5u, -26 };
+    crsf_BaroAltitude_t       baro    = { 0x88E5u, 0x66u };
     crsf_BaroAltitude_t       decoded = {};
 
     TEST_ASSERT_EQUAL_UINT8( 3u, Crsf::Codec::Encode_BaroAltitude( baro, payload ) );
@@ -324,13 +324,13 @@ void Ut_Codec_BaroAltitude_RoundTrip( void )
     TEST_ASSERT_EQUAL_HEX8( 0xE6u, payload[ 2 ] );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_BaroAltitude( payload, 3u, decoded ) );
     TEST_ASSERT_EQUAL_HEX16( 0x88E5u, decoded.AltitudePacked );
-    TEST_ASSERT_EQUAL_INT8( -26, decoded.VerticalSpeedPacked );
+    TEST_ASSERT_EQUAL_HEX8( 0x66u, decoded.VerticalSpeedPacked );
 }
 
 
 void Ut_Codec_Heartbeat_RoundTrip( void )
 {
-    const crsf_Heartbeat_t heartbeat = { CRSF_ADDR_FLIGHT_CONTROLLER };
+    crsf_Heartbeat_t       heartbeat = { CRSF_ADDR_FLIGHT_CONTROLLER };
     crsf_Heartbeat_t       decoded   = {};
 
     TEST_ASSERT_EQUAL_UINT8( 2u, Crsf::Codec::Encode_Heartbeat( heartbeat, payload ) );
@@ -344,10 +344,10 @@ void Ut_Codec_Heartbeat_RoundTrip( void )
 /** VTX pit mode bit fields: pit_mode bit 0, control bits 1-2, switch bits 3-6 */
 void Ut_Codec_VtxTelemetry_BitFields( void )
 {
-    const crsf_VtxTelemetry_t vtx     = { CRSF_ADDR_VTX, 25u, 5800u, 1u, 2u, 5u };
+    crsf_VtxTelemetry_t       vtx     = { CRSF_ADDR_VTX, 25u, 5800u, 1u, 2u, 5u };
     crsf_VtxTelemetry_t       decoded = {};
 
-    const uint8_t expected[] = { CRSF_ADDR_VTX, 25u, 0x16, 0xA8, 0x2D };
+    uint8_t       expected[] = { CRSF_ADDR_VTX, 25u, 0x16, 0xA8, 0x2D };
 
     TEST_ASSERT_EQUAL_UINT8( sizeof( expected ), Crsf::Codec::Encode_VtxTelemetry( vtx, payload ) );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( expected, payload, sizeof( expected ) );
@@ -361,24 +361,24 @@ void Ut_Codec_VtxTelemetry_BitFields( void )
 
 void Ut_Codec_LinkStatistics_RoundTrip( void )
 {
-    const crsf_LinkStatistics_t stats   = { 60u, 70u, 100u, -5, 1u, 2u, 3u, 80u, 99u, 7 };
+    crsf_LinkStatistics_t       stats   = { 60u, 70u, 100u, 0x7Bu, 1u, 2u, 3u, 80u, 99u, 0x87u }; /* SNR -5 / +7 dB */
     crsf_LinkStatistics_t       decoded = {};
 
-    const uint8_t expected[] = { 60u, 70u, 100u, 0xFB, 1u, 2u, 3u, 80u, 99u, 7u };
+    uint8_t       expected[] = { 60u, 70u, 100u, 0xFB, 1u, 2u, 3u, 80u, 99u, 7u };
 
     TEST_ASSERT_EQUAL_UINT8( sizeof( expected ), Crsf::Codec::Encode_LinkStatistics( stats, payload ) );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( expected, payload, sizeof( expected ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_LinkStatistics( payload, sizeof( expected ), decoded ) );
-    TEST_ASSERT_EQUAL_INT8( -5, decoded.UpSnr );
+    TEST_ASSERT_EQUAL_HEX8( 0x7Bu, decoded.UpSnr );
     TEST_ASSERT_EQUAL_UINT8( 99u, decoded.DownLinkQuality );
-    TEST_ASSERT_EQUAL_INT8( 7, decoded.DownSnr );
+    TEST_ASSERT_EQUAL_HEX8( 0x87u, decoded.DownSnr );
 }
 
 
 void Ut_Codec_LinkStatisticsRxTx_RoundTrip( void )
 {
-    const crsf_LinkStatisticsRx_t rx = { 70u, 80u, 95u, -3, 20u };
-    const crsf_LinkStatisticsTx_t tx = { 71u, 81u, 96u, 4, 21u, 50u };
+    crsf_LinkStatisticsRx_t       rx = { 70u, 80u, 95u, 0x7Du, 20u };
+    crsf_LinkStatisticsTx_t       tx = { 71u, 81u, 96u, 4, 21u, 50u };
     crsf_LinkStatisticsRx_t       decodedRx = {};
     crsf_LinkStatisticsTx_t       decodedTx = {};
 
@@ -386,7 +386,7 @@ void Ut_Codec_LinkStatisticsRxTx_RoundTrip( void )
 
     TEST_ASSERT_EQUAL_UINT8( 5u, len );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_LinkStatisticsRx( payload, len, decodedRx ) );
-    TEST_ASSERT_EQUAL_INT8( -3, decodedRx.Snr );
+    TEST_ASSERT_EQUAL_HEX8( 0x7Du, decodedRx.Snr );
     TEST_ASSERT_EQUAL_UINT8( 20u, decodedRx.RfPowerDb );
 
     len = Crsf::Codec::Encode_LinkStatisticsTx( tx, payload );
@@ -400,20 +400,22 @@ void Ut_Codec_LinkStatisticsRxTx_RoundTrip( void )
 
 void Ut_Codec_Attitude_RoundTrip( void )
 {
-    const crsf_Attitude_t attitude = { -31416, 15708, 1 };
-    crsf_Attitude_t       decoded  = {};
+    crsf_Attitude_t       attitude   = { 0x0548u, 0xBD5Cu, 0x8001u };     /* values with offset 32768 */
+    const uint8_t         expected[] = { 0x85, 0x48, 0x3D, 0x5C, 0x00, 0x01 };
+    crsf_Attitude_t       decoded    = {};
 
     TEST_ASSERT_EQUAL_UINT8( 6u, Crsf::Codec::Encode_Attitude( attitude, payload ) );
+    TEST_ASSERT_EQUAL_HEX8_ARRAY( expected, payload, sizeof( expected ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_Attitude( payload, 6u, decoded ) );
-    TEST_ASSERT_EQUAL_INT16( -31416, decoded.Pitch );
-    TEST_ASSERT_EQUAL_INT16( 15708, decoded.Roll );
-    TEST_ASSERT_EQUAL_INT16( 1, decoded.Yaw );
+    TEST_ASSERT_EQUAL_HEX16( 0x0548u, decoded.Pitch );
+    TEST_ASSERT_EQUAL_HEX16( 0xBD5Cu, decoded.Roll );
+    TEST_ASSERT_EQUAL_HEX16( 0x8001u, decoded.Yaw );
 }
 
 
 void Ut_Codec_MavLinkFc_RoundTrip( void )
 {
-    const crsf_MavLinkFc_t fc      = { 1234, 0x81u, 0xDEADBEEFu, 3u, 2u };
+    crsf_MavLinkFc_t       fc      = { 1234, 0x81u, 0xDEADBEEFu, CRSF_MAV_AUTOPILOT_ARDUPILOTMEGA, CRSF_MAV_TYPE_QUADROTOR };
     crsf_MavLinkFc_t       decoded = {};
 
     TEST_ASSERT_EQUAL_UINT8( 9u, Crsf::Codec::Encode_MavLinkFc( fc, payload ) );
@@ -442,7 +444,7 @@ void Ut_Codec_FlightMode_RoundTrip( void )
 /** Too long flight mode is truncated and terminated, it fits into one frame */
 void Ut_Codec_FlightMode_Truncated( void )
 {
-    char name[ 80 ];
+    crsf_Text_t name[ 80 ];
 
     memset( name, 'M', sizeof( name ) - 1u );
     name[ sizeof( name ) - 1u ] = '\0';
@@ -475,16 +477,18 @@ void Ut_Codec_EspNow_RoundTrip( void )
 
 void Ut_Codec_TimingCorrection_RoundTrip( void )
 {
-    const crsf_TimingCorrection_t timing  = { 40000u, -250 };
+    crsf_TimingCorrection_t       timing  = { 40000u, 0x7FFFFF06u };
     crsf_TimingCorrection_t       decoded = {};
 
     const crsf_MsgLength_t len = Crsf::Codec::Encode_TimingCorrection( timing, payload );
 
     TEST_ASSERT_EQUAL_UINT8( 9u, len );
     TEST_ASSERT_EQUAL_HEX8( CRSF_REMOTE_SUBTYPE_TIMING_CORRECTION, payload[ 0 ] );
+    TEST_ASSERT_EQUAL_HEX8( 0xFFu, payload[ 5 ] );      /* offset -250 (100 ns) on the wire: 0xFFFFFF06 */
+    TEST_ASSERT_EQUAL_HEX8( 0x06u, payload[ 8 ] );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_TimingCorrection( payload, len, decoded ) );
     TEST_ASSERT_EQUAL_UINT32( 40000u, decoded.UpdateInterval );
-    TEST_ASSERT_EQUAL_INT32( -250, decoded.Offset );
+    TEST_ASSERT_EQUAL_HEX32( 0x7FFFFF06u, decoded.Offset );
 
     /* Other sub-type is rejected */
     payload[ 0 ] = 0x01u;
@@ -494,7 +498,7 @@ void Ut_Codec_TimingCorrection_RoundTrip( void )
 
 void Ut_Codec_MavLinkSysStatus_RoundTrip( void )
 {
-    const crsf_MavLinkSysStatus_t status  = { 0x01020304u, 0x05060708u, 0x090A0B0Cu };
+    crsf_MavLinkSysStatus_t       status  = { 0x01020304u, 0x05060708u, 0x090A0B0Cu };
     crsf_MavLinkSysStatus_t       decoded = {};
 
     TEST_ASSERT_EQUAL_UINT8( 12u, Crsf::Codec::Encode_MavLinkSysStatus( status, payload ) );
@@ -506,57 +510,78 @@ void Ut_Codec_MavLinkSysStatus_RoundTrip( void )
 /** Extra bytes behind known fields (newer protocol version) are ignored */
 void Ut_Codec_Decode_ExtraBytesIgnored( void )
 {
-    const uint8_t data[] = { 0xFF, 0x9C, 0x12, 0x34 };
+    uint8_t       data[] = { 0xFF, 0x9C, 0x12, 0x34 };
     crsf_Vario_t  decoded = {};
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, Crsf::Codec::Decode_Vario( data, sizeof( data ), decoded ) );
-    TEST_ASSERT_EQUAL_INT16( -100, decoded.VSpeed );
+    TEST_ASSERT_EQUAL_HEX16( 0x7F9Cu, decoded.VSpeed );
 }
 
 /* -------------------------- Barometric packing ---------------------------- */
 
+/* Altitude in dm with offset 0x80000000 (value 0) */
+static constexpr crsf_AltitudeDm_t altZero = 0x80000000u;
+
+/* Vertical speed with offset 0x8000 (value 0) and packed value with offset 0x80 (value 0) */
+static constexpr crsf_Speed_t vSpeedZero = 0x8000u;
+static constexpr crsf_VerticalSpeedPacked_t vPackedZero = 0x80u;
+
 void Ut_Codec_AltitudePacking( void )
 {
-    TEST_ASSERT_EQUAL_HEX16( 10000u,  Crsf::Codec::Get_AltitudePacked( 0 ) );
-    TEST_ASSERT_EQUAL_HEX16( 0u,      Crsf::Codec::Get_AltitudePacked( -10000 ) );
-    TEST_ASSERT_EQUAL_HEX16( 0u,      Crsf::Codec::Get_AltitudePacked( -20000 ) );
-    TEST_ASSERT_EQUAL_HEX16( 0x7FFFu, Crsf::Codec::Get_AltitudePacked( 22767 ) );
-    TEST_ASSERT_EQUAL_HEX16( 0x88E5u, Crsf::Codec::Get_AltitudePacked( 22768 ) );
-    TEST_ASSERT_EQUAL_HEX16( 0xFFFEu, Crsf::Codec::Get_AltitudePacked( 400000 ) );
+    TEST_ASSERT_EQUAL_HEX16( 10000u,  Crsf::Codec::Get_AltitudePacked( altZero + 0u ) );
+    TEST_ASSERT_EQUAL_HEX16( 0u,      Crsf::Codec::Get_AltitudePacked( altZero - 10000u ) );
+    TEST_ASSERT_EQUAL_HEX16( 0u,      Crsf::Codec::Get_AltitudePacked( altZero - 20000u ) );
+    TEST_ASSERT_EQUAL_HEX16( 0x7FFFu, Crsf::Codec::Get_AltitudePacked( altZero + 22767u ) );
+    TEST_ASSERT_EQUAL_HEX16( 0x88E5u, Crsf::Codec::Get_AltitudePacked( altZero + 22768u ) );
+    TEST_ASSERT_EQUAL_HEX16( 0xFFFEu, Crsf::Codec::Get_AltitudePacked( altZero + 400000u ) );
 
-    TEST_ASSERT_EQUAL_INT32( 0,      Crsf::Codec::Get_AltitudeDm( 10000u ) );
-    TEST_ASSERT_EQUAL_INT32( -10000, Crsf::Codec::Get_AltitudeDm( 0u ) );
-    TEST_ASSERT_EQUAL_INT32( 22767,  Crsf::Codec::Get_AltitudeDm( 0x7FFFu ) );
-    TEST_ASSERT_EQUAL_INT32( 22770,  Crsf::Codec::Get_AltitudeDm( 0x88E5u ) );
-    TEST_ASSERT_EQUAL_INT32( 327660, Crsf::Codec::Get_AltitudeDm( 0xFFFEu ) );
+    TEST_ASSERT_EQUAL_HEX32( altZero + 0u,      Crsf::Codec::Get_AltitudeDm( 10000u ) );
+    TEST_ASSERT_EQUAL_HEX32( altZero - 10000u,  Crsf::Codec::Get_AltitudeDm( 0u ) );
+    TEST_ASSERT_EQUAL_HEX32( altZero + 22767u,  Crsf::Codec::Get_AltitudeDm( 0x7FFFu ) );
+    TEST_ASSERT_EQUAL_HEX32( altZero + 22770u,  Crsf::Codec::Get_AltitudeDm( 0x88E5u ) );
+    TEST_ASSERT_EQUAL_HEX32( altZero + 327660u, Crsf::Codec::Get_AltitudeDm( 0xFFFEu ) );
 }
 
 
 void Ut_Codec_VerticalSpeedPacking( void )
 {
-    TEST_ASSERT_EQUAL_INT8( 0,    Crsf::Codec::Get_VerticalSpeedPacked( 0 ) );
-    TEST_ASSERT_EQUAL_INT8( 26,   Crsf::Codec::Get_VerticalSpeedPacked( 100 ) );
-    TEST_ASSERT_EQUAL_INT8( -26,  Crsf::Codec::Get_VerticalSpeedPacked( -100 ) );
-    TEST_ASSERT_EQUAL_INT8( 125,  Crsf::Codec::Get_VerticalSpeedPacked( 2500 ) );
-    TEST_ASSERT_EQUAL_INT8( 127,  Crsf::Codec::Get_VerticalSpeedPacked( 30000 ) );
-    TEST_ASSERT_EQUAL_INT8( -127, Crsf::Codec::Get_VerticalSpeedPacked( -30000 ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero + 0u,    Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero + 0u ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero + 26u,   Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero + 100u ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero - 26u,   Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero - 100u ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero + 125u,  Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero + 2500u ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero + 127u,  Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero + 30000u ) );
+    TEST_ASSERT_EQUAL_HEX8( vPackedZero - 127u,  Crsf::Codec::Get_VerticalSpeedPacked( vSpeedZero - 30000u ) );
 
-    TEST_ASSERT_EQUAL_INT16( 0,   Crsf::Codec::Get_VerticalSpeedCmS( 0 ) );
-    TEST_ASSERT_EQUAL_INT16( 96,  Crsf::Codec::Get_VerticalSpeedCmS( 26 ) );
-    TEST_ASSERT_EQUAL_INT16( -96, Crsf::Codec::Get_VerticalSpeedCmS( -26 ) );
+    TEST_ASSERT_EQUAL_HEX16( vSpeedZero + 0u,   Crsf::Codec::Get_VerticalSpeedCmS( vPackedZero + 0u ) );
+    TEST_ASSERT_EQUAL_HEX16( vSpeedZero + 96u,  Crsf::Codec::Get_VerticalSpeedCmS( vPackedZero + 26u ) );
+    TEST_ASSERT_EQUAL_HEX16( vSpeedZero - 96u,  Crsf::Codec::Get_VerticalSpeedCmS( vPackedZero - 26u ) );
 }
 
 
 /** Unpacked value is within precision of logarithmic scale (3 cm/s at low speed, 70 cm/s at 25 m/s) */
 void Ut_Codec_VerticalSpeed_RoundTripPrecision( void )
 {
-    const int16_t speeds[] = { 3, 10, 50, -50, 300, -1000, 2500 };
+    /* Speeds in cm/s with offset 0x8000 */
+    const crsf_Speed_t speeds[] = { vSpeedZero + 3u, vSpeedZero + 10u, vSpeedZero + 50u, vSpeedZero - 50u,
+                                            vSpeedZero + 300u, vSpeedZero - 1000u, vSpeedZero + 2500u };
 
-    for( uint8_t i = 0u; i < sizeof( speeds ) / sizeof( speeds[ 0 ] ); i++ )
+    for( crsf_ChannelIndex_t i = 0u; i < sizeof( speeds ) / sizeof( speeds[ 0 ] ); i++ )
     {
-        const int16_t unpacked  = Crsf::Codec::Get_VerticalSpeedCmS( Crsf::Codec::Get_VerticalSpeedPacked( speeds[ i ] ) );
-        const int16_t tolerance = static_cast<int16_t>( 4 + ( ( speeds[ i ] < 0 ? -speeds[ i ] : speeds[ i ] ) * 3 / 100 ) );
+        const crsf_Speed_t unpacked = Crsf::Codec::Get_VerticalSpeedCmS( Crsf::Codec::Get_VerticalSpeedPacked( speeds[ i ] ) );
 
-        TEST_ASSERT_INT16_WITHIN( tolerance, speeds[ i ], unpacked );
+        /* Plain values (speed without offset) as float, tolerance 4 cm/s + 3 % of speed */
+        const float expected  = static_cast<float>( speeds[ i ] ) - 32768.0f;
+        const float actual    = static_cast<float>( unpacked ) - 32768.0f;
+        float magnitude = expected;
+        if( 0.0f > expected )
+        {
+            magnitude = -expected;
+        }
+        else
+        {
+            magnitude = expected;
+        }
+
+        TEST_ASSERT_FLOAT_WITHIN( 4.0f + ( magnitude * 0.03f ), expected, actual );
     }
 }

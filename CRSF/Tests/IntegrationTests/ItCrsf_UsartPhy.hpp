@@ -20,8 +20,8 @@
 #ifndef ITCRSF_USARTPHY_HPP
 #define ITCRSF_USARTPHY_HPP
 /* ============================= INCLUDES =================================== */
-#include "Crsf_Phy.hpp"                     /* Physical layer interface       */
-#include "Crsf_Types.h"                     /* Module C types definition      */
+#include "Crsf_Phy_Port.hpp"                /* Physical layer interface       */
+#include "Crsf_Phy_Types.h"                 /* Physical layer types           */
 #include "Usart_Port.h"                     /* USART MCAL                     */
 #include "Gpio_Port.h"                      /* RX pin pull-up                 */
 /* ============================= TYPEDEFS =================================== */
@@ -64,10 +64,10 @@ namespace ItCrsf
     {
     public:
 
-        UsartPhy( itCrsf_PhyPort_t port, const itCrsf_PortConfig_t &portConfig );
+        UsartPhy( itCrsf_PhyPort_t port, itCrsf_PortConfig_t &portConfig );
 
         /* ------------------- Crsf::PhysicalLayer interface ----------------- */
-        void             Set_Transmission_Start  ( const uint8_t *msgBuffer, crsf_MsgLength_t msgLen ) override;
+        void             Set_Transmission_Start  ( uint8_t * const msgBuffer, crsf_MsgLength_t msgLen ) override;
         crsf_TxStatus_t  Get_Transmission_Status ( void )                                         override;
         crsf_MsgLength_t Get_RxData              ( uint8_t *buffer, crsf_MsgLength_t maxLen )     override;
         void             Set_Baudrate            ( crsf_Baudrate_t baudrate )                     override;
@@ -77,7 +77,7 @@ namespace ItCrsf
         void Set_XferMode( usart_XferMode_t xferMode );
 
         /* ------------------------- Test evaluation ------------------------- */
-        bool     Get_InitOk( void ) const;
+        crsf_FlagState_t Get_InitOk( void ) const;
         uint32_t Get_TxFrameCnt( void ) const;
         uint32_t Get_RxByteCnt( void ) const;
         uint32_t Get_ErrorCnt( void ) const;
@@ -116,10 +116,10 @@ namespace ItCrsf
         usart_RxDataCnt_t rxReadIdx = 0u;
 
         /** Transmission finished (callback context) */
-        volatile bool txFinished = true;
+        volatile crsf_TxStatus_t txFinished = CRSF_TX_FINISHED;
 
         /** Physical layer initialized successfully */
-        bool initOk = false;
+        crsf_FlagState_t initOk = CRSF_FLAG_INACTIVE;
 
         /* ------------------------------ Records ------------------------------ */
         uint32_t          txFrameCnt    = 0u;

@@ -7,7 +7,7 @@
 
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
-#include "Crsf_TL.hpp"                      /* Code under test                */
+#include "Crsf_TL_Port.hpp"                 /* Code under test                */
 #include "UtCrsf_FakePhy.hpp"               /* Fake physical layer            */
 #include "UtCrsf_Helpers.hpp"               /* Frame parsing                  */
 /* ========================== LOCAL VARIABLES =============================== */
@@ -16,7 +16,7 @@ static UtCrsf::FakePhy      *phy = nullptr;
 static Crsf::TransportLayer *tl  = nullptr;
 
 /** Payload of link statistics used as test frame */
-static const uint8_t linkStatsPayload[] = { 0x20, 0x21, 0x64, 0x0A, 0x01, 0x02, 0x03, 0x30, 0x63, 0xF6 };
+static uint8_t       linkStatsPayload[] = { 0x20, 0x21, 0x64, 0x0A, 0x01, 0x02, 0x03, 0x30, 0x63, 0xF6 };
 
 /* ======================== EXPORTED FUNCTIONS ============================== */
 
@@ -79,7 +79,7 @@ void Ut_TL_GetFrame_ShortFrame( void )
     phy->Inject_Frame( CRSF_FRAMETYPE_LINK_STATISTICS, linkStatsPayload, sizeof( linkStatsPayload ) );
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Get_Frame( frame ) );
-    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE, frame.SyncByte );
+    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE_VALUE, frame.SyncByte );
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_LINK_STATISTICS, frame.Type );
     TEST_ASSERT_EQUAL( CRSF_HEADER_SHORT, frame.HeaderType );
     TEST_ASSERT_EQUAL_HEX8( CRSF_ADDR_BROADCAST, frame.DestAddr );
@@ -87,7 +87,7 @@ void Ut_TL_GetFrame_ShortFrame( void )
     TEST_ASSERT_EQUAL_UINT8( sizeof( linkStatsPayload ), frame.PayloadLen );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( linkStatsPayload, frame.Payload, sizeof( linkStatsPayload ) );
     TEST_ASSERT_EQUAL_UINT8( sizeof( linkStatsPayload ) + 4u, frame.RawLen );
-    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE, frame.Raw[ 0 ] );
+    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE_VALUE, frame.Raw[ 0 ] );
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Get_Frame( frame ) );
 
@@ -102,7 +102,7 @@ void Ut_TL_GetFrame_ShortFrame( void )
 /** Extended header frame provides destination, origin and payload behind them */
 void Ut_TL_GetFrame_ExtendedFrame( void )
 {
-    const uint8_t payload[] = { 0x05, 0x00 };
+    uint8_t       payload[] = { 0x05, 0x00 };
     crsf_Frame_t  frame     = {};
 
     phy->Inject_ExtFrame( CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_FLIGHT_CONTROLLER, CRSF_ADDR_REMOTE_CONTROL,
@@ -164,8 +164,8 @@ void Ut_TL_GetFrame_SplitAcrossReads( void )
 void Ut_TL_GetFrame_MultipleFramesInOneRead( void )
 {
     crsf_Frame_t  frame      = {};
-    const uint8_t vario[]    = { 0x01, 0x02 };
-    const uint8_t battery[]  = { 0x00, 0xA8, 0x00, 0x10, 0x00, 0x01, 0x00, 0x55 };
+    uint8_t       vario[]    = { 0x01, 0x02 };
+    uint8_t       battery[]  = { 0x00, 0xA8, 0x00, 0x10, 0x00, 0x01, 0x00, 0x55 };
 
     phy->Inject_Frame( CRSF_FRAMETYPE_VARIO, vario, sizeof( vario ) );
     phy->Inject_Frame( CRSF_FRAMETYPE_BATTERY, battery, sizeof( battery ) );
@@ -187,7 +187,7 @@ void Ut_TL_GetFrame_MultipleFramesInOneRead( void )
 /** Bytes in front of sync byte are discarded */
 void Ut_TL_GetFrame_GarbageBeforeSyncDiscarded( void )
 {
-    const uint8_t garbage[] = { 0x11, 0x22, 0x33 };
+    uint8_t       garbage[] = { 0x11, 0x22, 0x33 };
     crsf_Frame_t  frame     = {};
 
     phy->Inject( garbage, sizeof( garbage ) );
@@ -202,7 +202,7 @@ void Ut_TL_GetFrame_GarbageBeforeSyncDiscarded( void )
 /** Broadcast address and own address are accepted as sync byte, other addresses are not */
 void Ut_TL_GetFrame_AcceptedSyncBytes( void )
 {
-    const uint8_t vario[] = { 0x01, 0x02 };
+    uint8_t       vario[] = { 0x01, 0x02 };
     crsf_Frame_t  frame   = {};
 
     tl->Set_DeviceAddr( CRSF_ADDR_RC_TRANSMITTER );
@@ -222,8 +222,8 @@ void Ut_TL_GetFrame_AcceptedSyncBytes( void )
 /** Frame length field out of range 2 - 62 is rejected */
 void Ut_TL_GetFrame_InvalidLengthRejected( void )
 {
-    const uint8_t tooShort[] = { CRSF_SYNC_BYTE, 0x01, 0x07 };
-    const uint8_t tooLong[]  = { CRSF_SYNC_BYTE, 63u, 0x07 };
+    uint8_t       tooShort[] = { CRSF_SYNC_BYTE_VALUE, 0x01, 0x07 };
+    uint8_t       tooLong[]  = { CRSF_SYNC_BYTE_VALUE, 63u, 0x07 };
     crsf_Frame_t  frame      = {};
 
     phy->Inject( tooShort, sizeof( tooShort ) );
@@ -258,7 +258,7 @@ void Ut_TL_GetFrame_MaximalFrameAccepted( void )
 /** Frame with invalid CRC is dropped and the following valid frame is found */
 void Ut_TL_GetFrame_CrcErrorResynchronizes( void )
 {
-    const uint8_t vario[] = { 0x01, 0x02 };
+    uint8_t       vario[] = { 0x01, 0x02 };
     crsf_Frame_t  frame   = {};
 
     phy->Inject_Frame( CRSF_FRAMETYPE_VARIO, vario, sizeof( vario ) );
@@ -275,7 +275,7 @@ void Ut_TL_GetFrame_CrcErrorResynchronizes( void )
 /** Truncated frame followed by valid frame - the valid frame is not lost */
 void Ut_TL_GetFrame_TruncatedFrameResynchronizes( void )
 {
-    const uint8_t truncated[] = { CRSF_SYNC_BYTE, 12u, CRSF_FRAMETYPE_LINK_STATISTICS, 0x20, 0x21 };
+    uint8_t       truncated[] = { CRSF_SYNC_BYTE_VALUE, 12u, CRSF_FRAMETYPE_LINK_STATISTICS, 0x20, 0x21 };
     crsf_Frame_t  frame       = {};
 
     phy->Inject( truncated, sizeof( truncated ) );
@@ -289,7 +289,7 @@ void Ut_TL_GetFrame_TruncatedFrameResynchronizes( void )
 /** Extended frame type with length too short for extended header is rejected */
 void Ut_TL_GetFrame_ExtendedFrameTooShortRejected( void )
 {
-    const uint8_t payload[] = { 0x11 };
+    uint8_t       payload[] = { 0x11 };
     crsf_Frame_t  frame     = {};
 
     /* Type 0x2C with only one byte behind type */
@@ -329,13 +329,13 @@ void Ut_TL_TimeSinceLastFrame_Saturates( void )
 /** Short frame is built as sync, length, type, payload, CRC */
 void Ut_TL_SendFrame_Layout( void )
 {
-    const uint8_t vario[] = { 0xFF, 0x9C };
+    uint8_t       vario[] = { 0xFF, 0x9C };
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Send_Frame( CRSF_FRAMETYPE_VARIO, vario, sizeof( vario ) ) );
     TEST_ASSERT_EQUAL_UINT8( 1u, phy->txFramesCnt );
 
-    const uint8_t body[]     = { CRSF_FRAMETYPE_VARIO, 0xFF, 0x9C };
-    const uint8_t expected[] = { CRSF_SYNC_BYTE, 0x04, CRSF_FRAMETYPE_VARIO, 0xFF, 0x9C,
+    uint8_t       body[]     = { CRSF_FRAMETYPE_VARIO, 0xFF, 0x9C };
+    const uint8_t expected[] = { CRSF_SYNC_BYTE_VALUE, 0x04, CRSF_FRAMETYPE_VARIO, 0xFF, 0x9C,
                                  UtCrsf::SpecCrc8( body, sizeof( body ) ) };
 
     TEST_ASSERT_EQUAL_UINT16( sizeof( expected ), phy->txFrames[ 0 ].Length );
@@ -346,13 +346,13 @@ void Ut_TL_SendFrame_Layout( void )
 /** Extended frame is built as sync, length, type, destination, origin, payload, CRC */
 void Ut_TL_SendExtFrame_Layout( void )
 {
-    const uint8_t payload[] = { 0x01, 0x00 };
+    uint8_t       payload[] = { 0x01, 0x00 };
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Send_ExtFrame( CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_RC_TRANSMITTER,
                                                            CRSF_ADDR_REMOTE_CONTROL, payload, sizeof( payload ) ) );
 
-    const uint8_t body[]     = { CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_RC_TRANSMITTER, CRSF_ADDR_REMOTE_CONTROL, 0x01, 0x00 };
-    const uint8_t expected[] = { CRSF_SYNC_BYTE, 0x06, CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_RC_TRANSMITTER,
+    uint8_t       body[]     = { CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_RC_TRANSMITTER, CRSF_ADDR_REMOTE_CONTROL, 0x01, 0x00 };
+    const uint8_t expected[] = { CRSF_SYNC_BYTE_VALUE, 0x06, CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_RC_TRANSMITTER,
                                  CRSF_ADDR_REMOTE_CONTROL, 0x01, 0x00, UtCrsf::SpecCrc8( body, sizeof( body ) ) };
 
     TEST_ASSERT_EQUAL_UINT16( sizeof( expected ), phy->txFrames[ 0 ].Length );
@@ -378,9 +378,9 @@ void Ut_TL_SendFrame_InvalidParametersRejected( void )
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Send_Frame( CRSF_FRAMETYPE_FLIGHT_MODE, payload, CRSF_PAYLOAD_MAX_LEN + 1u ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Send_Frame( CRSF_FRAMETYPE_FLIGHT_MODE, nullptr, 1u ) );
-    TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Send_ExtFrame( CRSF_FRAMETYPE_PARAM_ENTRY, 0u, 0u, payload, CRSF_EXT_PAYLOAD_MAX_LEN + 1u ) );
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Send_ExtFrame( CRSF_FRAMETYPE_PARAM_ENTRY, CRSF_ADDR_BROADCAST, CRSF_ADDR_BROADCAST, payload, CRSF_EXT_PAYLOAD_MAX_LEN + 1u ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK,    tl->Send_Frame( CRSF_FRAMETYPE_FLIGHT_MODE, payload, CRSF_PAYLOAD_MAX_LEN ) );
-    TEST_ASSERT_EQUAL( CRSF_REQUEST_OK,    tl->Send_ExtFrame( CRSF_FRAMETYPE_PARAM_ENTRY, 0u, 0u, payload, CRSF_EXT_PAYLOAD_MAX_LEN ) );
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_OK,    tl->Send_ExtFrame( CRSF_FRAMETYPE_PARAM_ENTRY, CRSF_ADDR_BROADCAST, CRSF_ADDR_BROADCAST, payload, CRSF_EXT_PAYLOAD_MAX_LEN ) );
 
     TEST_ASSERT_EQUAL_UINT16( CRSF_FRAME_MAX_LEN, phy->txFrames[ 0 ].Length );
     TEST_ASSERT_EQUAL_UINT16( CRSF_FRAME_MAX_LEN, phy->txFrames[ 1 ].Length );
@@ -390,9 +390,9 @@ void Ut_TL_SendFrame_InvalidParametersRejected( void )
 /** Frames are queued while transmission is active and sent in order */
 void Ut_TL_TxQueue_SendsInOrder( void )
 {
-    const uint8_t data[] = { 0x01, 0x02 };
+    uint8_t       data[] = { 0x01, 0x02 };
 
-    phy->txAutoFinish = false;
+    phy->txAutoFinish = CRSF_FLAG_INACTIVE;
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Send_Frame( CRSF_FRAMETYPE_VARIO, data, sizeof( data ) ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Send_Frame( CRSF_FRAMETYPE_HEARTBEAT, data, sizeof( data ) ) );
@@ -421,9 +421,9 @@ void Ut_TL_TxQueue_SendsInOrder( void )
 /** Full queue rejects frame and counts overflow */
 void Ut_TL_TxQueue_Overflow( void )
 {
-    const uint8_t data[] = { 0x01, 0x02 };
+    uint8_t       data[] = { 0x01, 0x02 };
 
-    phy->txAutoFinish = false;
+    phy->txAutoFinish = CRSF_FLAG_INACTIVE;
 
     for( uint8_t i = 0u; i < Crsf::TransportLayer::txQueueLen; i++ )
     {
@@ -441,7 +441,7 @@ void Ut_TL_TxQueue_StartsAfterInit( void )
 {
     UtCrsf::FakePhy      localPhy;
     Crsf::TransportLayer localTl( localPhy );
-    const uint8_t        data[] = { 0x01, 0x02 };
+    uint8_t              data[] = { 0x01, 0x02 };
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, localTl.Send_Frame( CRSF_FRAMETYPE_VARIO, data, sizeof( data ) ) );
     TEST_ASSERT_EQUAL_UINT32( 0u, localPhy.txStartCnt );
@@ -471,7 +471,7 @@ void Ut_TL_SendRawFrame( void )
 
 void Ut_TL_ResetStatCounter( void )
 {
-    const uint8_t garbage[] = { 0x11 };
+    uint8_t       garbage[] = { 0x11 };
     crsf_Frame_t  frame     = {};
 
     phy->Inject( garbage, sizeof( garbage ) );
@@ -486,8 +486,8 @@ void Ut_TL_ResetStatCounter( void )
 /** CRSF_SYNC_ANY accepts any sync byte, frame is still checked by length and CRC */
 void Ut_TL_GetFrame_SyncAnyMode( void )
 {
-    const uint8_t vario[]   = { 0x01, 0x02 };
-    const uint8_t garbage[] = { 0x11, 0x22, 0x33 };
+    uint8_t       vario[]   = { 0x01, 0x02 };
+    uint8_t       garbage[] = { 0x11, 0x22, 0x33 };
     crsf_Frame_t  frame     = {};
 
     TEST_ASSERT_EQUAL( CRSF_SYNC_STANDARD, tl->Get_SyncMode() );
@@ -515,8 +515,8 @@ void Ut_TL_GetFrame_SyncAnyMode( void )
 /** CRSF_SYNC_NO_BROADCAST: zero bytes do not start a frame, the valid frame behind them is found at once (bug AB#2283) */
 void Ut_TL_GetFrame_SyncNoBroadcastMode( void )
 {
-    const uint8_t vario[] = { 0x01, 0x02 };
-    const uint8_t zeros[] = { 0x00, 0x30, 0x00, 0x00 };   /* broadcast address with length 48 in standard mode */
+    uint8_t       vario[] = { 0x01, 0x02 };
+    uint8_t       zeros[] = { 0x00, 0x30, 0x00, 0x00 };   /* broadcast address with length 48 in standard mode */
     crsf_Frame_t  frame   = {};
 
     tl->Set_SyncMode( CRSF_SYNC_NO_BROADCAST );
@@ -528,7 +528,7 @@ void Ut_TL_GetFrame_SyncNoBroadcastMode( void )
 
     /* Zeros are discarded without waiting for the stall timeout */
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Get_Frame( frame ) );
-    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE, frame.SyncByte );
+    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE_VALUE, frame.SyncByte );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( vario, frame.Payload, sizeof( vario ) );
 
     /* Frame with the broadcast address as sync byte is not accepted */
@@ -541,8 +541,8 @@ void Ut_TL_GetFrame_SyncNoBroadcastMode( void )
 /** Incomplete frame followed by silence is resynchronized after stall timeout */
 void Ut_TL_GetFrame_StalledFrameResynchronized( void )
 {
-    const uint8_t truncated[] = { CRSF_SYNC_BYTE, 60u, CRSF_FRAMETYPE_FLIGHT_MODE, 'A', 'B' };
-    const uint8_t vario[]     = { 0x01, 0x02 };
+    uint8_t       truncated[] = { CRSF_SYNC_BYTE_VALUE, 60u, CRSF_FRAMETYPE_FLIGHT_MODE, 'A', 'B' };
+    uint8_t       vario[]     = { 0x01, 0x02 };
     crsf_Frame_t  frame       = {};
 
     phy->Inject( truncated, sizeof( truncated ) );
@@ -564,7 +564,7 @@ void Ut_TL_GetFrame_StalledFrameResynchronized( void )
 /** Slowly arriving frame is not dropped - every new byte restarts stall timeout */
 void Ut_TL_GetFrame_SlowFrameNotDropped( void )
 {
-    const uint8_t vario[] = { 0x01, 0x02 };
+    uint8_t       vario[] = { 0x01, 0x02 };
     crsf_Frame_t  frame   = {};
     uint8_t       stream[ 8 ];
 

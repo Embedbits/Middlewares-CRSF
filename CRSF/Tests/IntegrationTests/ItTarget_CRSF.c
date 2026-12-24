@@ -30,7 +30,7 @@
 static void itTarget_FreezeInDebug      ( void );
 static void itTarget_SetFaultHandlers   ( void );
 static void itTarget_FaultEntry         ( void );
-static void itTarget_FaultReport        ( const uint32_t * const stackFrame, uint32_t excNumber );
+static void itTarget_FaultReport        ( uint32_t * const stackFrame, uint32_t excNumber );
 
 /* ========================= SYMBOLIC CONSTANTS ============================= */
 
@@ -205,7 +205,7 @@ static void itTarget_FaultEntry( void )
  * \param excNumber  [in]: Exception number (IPSR)
  */
 __attribute__((used, noinline))
-static void itTarget_FaultReport( const uint32_t * const stackFrame, uint32_t excNumber )
+static void itTarget_FaultReport( uint32_t * const stackFrame, uint32_t excNumber )
 {
     nvic_FaultStatus_t              faultStatus = { 0u };
     integrationTesting_FaultReg_t   faultRegs[ IT_TARGET_FAULT_REG_CNT ];

@@ -67,23 +67,23 @@ static const itCrsf_PhyCallbacks_t itCrsf_PhyCallbacks[ IT_CRSF_PHY_PORT_CNT ] =
  * \param port       [in]: Port slot (USART callbacks)
  * \param portConfig [in]: Hardware resources, must stay valid
  */
-ItCrsf::UsartPhy::UsartPhy( itCrsf_PhyPort_t port, const itCrsf_PortConfig_t &portConfig )
+ItCrsf::UsartPhy::UsartPhy( itCrsf_PhyPort_t port, itCrsf_PortConfig_t &portConfig )
     : phyPort( port ), hwConfig( portConfig )
 {
     itCrsf_PhyInstance[ port ] = this;
 }
 
 
-void ItCrsf::UsartPhy::Set_Transmission_Start( const uint8_t *msgBuffer, crsf_MsgLength_t msgLen )
+void ItCrsf::UsartPhy::Set_Transmission_Start( uint8_t * const msgBuffer, crsf_MsgLength_t msgLen )
 {
     txFrameCnt++;
-    txFinished = false;
+    txFinished = CRSF_TX_ACTIVE;
 
     if( USART_REQUEST_OK != Usart_Set_TxStart( hwConfig.Bus, msgBuffer, msgLen ) )
     {
         /* Transport layer waits for the end of transmission - reported as finished */
         txStartErrCnt++;
-        txFinished = true;
+        txFinished = CRSF_TX_FINISHED;
     }
     else
     {
@@ -94,7 +94,7 @@ void ItCrsf::UsartPhy::Set_Transmission_Start( const uint8_t *msgBuffer, crsf_Ms
 
 crsf_TxStatus_t ItCrsf::UsartPhy::Get_Transmission_Status( void )
 {
-    return ( ( true == txFinished ) ? CRSF_TX_FINISHED : CRSF_TX_ACTIVE );
+    return ( txFinished );
 }
 
 
@@ -111,7 +111,7 @@ crsf_MsgLength_t ItCrsf::UsartPhy::Get_RxData( uint8_t *buffer, crsf_MsgLength_t
     usart_RxDataCnt_t writeIdx = 0u;
     crsf_MsgLength_t  readCnt  = 0u;
 
-    if( ( true == initOk ) && ( USART_REQUEST_OK == Usart_Get_RxCount( hwConfig.Bus, &writeIdx ) ) )
+    if( ( CRSF_FLAG_ACTIVE == initOk ) && ( USART_REQUEST_OK == Usart_Get_RxCount( hwConfig.Bus, &writeIdx ) ) )
     {
         writeIdx %= rxBufferSize;
 
@@ -204,8 +204,14 @@ void ItCrsf::UsartPhy::PhyInit( void )
         const gpio_PortId_t rxPort = (gpio_PortId_t)USART_BIT_MASK_DECODE_PORT( (uint32_t)hwConfig.RxPin );
         const gpio_PinId_t  rxPin  = (gpio_PinId_t)USART_BIT_MASK_DECODE_PIN( (uint32_t)hwConfig.RxPin );
 
-        initState = ( GPIO_REQUEST_OK == Gpio_Set_PinPull( rxPort, rxPin, GPIO_PIN_PULL_UP ) ) ?
-                    USART_REQUEST_OK : USART_REQUEST_ERROR;
+        if( GPIO_REQUEST_OK == Gpio_Set_PinPull( rxPort, rxPin, GPIO_PIN_PULL_UP ) )
+        {
+            initState = USART_REQUEST_OK;
+        }
+        else
+        {
+            initState = USART_REQUEST_ERROR;
+        }
     }
     else
     {
@@ -223,8 +229,16 @@ void ItCrsf::UsartPhy::PhyInit( void )
         /* Initialization failed */
     }
 
-    initOk     = ( USART_REQUEST_OK == initState );
-    txFinished = true;
+    initOk = CRSF_FLAG_INACTIVE;
+    if( USART_REQUEST_OK == initState )
+    {
+        initOk = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        initOk = CRSF_FLAG_INACTIVE;
+    }
+    txFinished = CRSF_TX_FINISHED;
 }
 
 
@@ -239,8 +253,8 @@ void ItCrsf::UsartPhy::Set_XferMode( usart_XferMode_t mode )
 }
 
 
-/** \brief Returns true if the last PhyInit succeeded (USART initialized, reception running) */
-bool ItCrsf::UsartPhy::Get_InitOk( void ) const
+/** \brief Returns \ref CRSF_FLAG_ACTIVE if the last PhyInit succeeded (USART initialized, reception running) */
+crsf_FlagState_t ItCrsf::UsartPhy::Get_InitOk( void ) const
 {
     return ( initOk );
 }
@@ -294,7 +308,7 @@ void ItCrsf::UsartPhy::Reset_Records( void )
 /** \brief Transmission complete event (interrupt context) */
 void ItCrsf::UsartPhy::On_TxComplete( void )
 {
-    txFinished = true;
+    txFinished = CRSF_TX_FINISHED;
 }
 
 

@@ -8,10 +8,10 @@
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
 #include "UtCrsf_Helpers.hpp"               /* Test stack                     */
-#include "Crsf_App.hpp"                     /* Code under test                */
-#include "Crsf_App_RcChannels.hpp"          /* Code under test                */
-#include "Crsf_App_Telemetry.hpp"           /* Code under test                */
-#include "Crsf_App_Codec.hpp"               /* Payload encoding               */
+#include "Crsf_App_Port.hpp"                /* Code under test                */
+#include "Crsf_App_RcChannels_Port.hpp"     /* Code under test                */
+#include "Crsf_App_Telemetry_Port.hpp"      /* Code under test                */
+#include "Crsf_App_Codec_Port.hpp"          /* Payload encoding               */
 #include <string.h>                         /* memset                         */
 /* ============================= TYPEDEFS =================================== */
 
@@ -23,10 +23,19 @@ public:
 
     crsf_FrameTypeStatus_t Get_FrameTypeStatus( crsf_FrameType_t type ) const override
     {
-        return ( ( frameType == type ) ? CRSF_FRAMETYPE_SUPPORTED : CRSF_FRAMETYPE_NOT_SUPPORTED );
+        crsf_FrameTypeStatus_t status = CRSF_FRAMETYPE_NOT_SUPPORTED;
+        if( frameType == type )
+        {
+            status = CRSF_FRAMETYPE_SUPPORTED;
+        }
+        else
+        {
+            status = CRSF_FRAMETYPE_NOT_SUPPORTED;
+        }
+        return ( status );
     }
 
-    void Process_Frame( const crsf_Frame_t &frame, Crsf::FrameSender &sender ) override
+    void Process_Frame( crsf_Frame_t &frame, Crsf::FrameSender &sender ) override
     {
         (void)sender;
         processedCnt++;
@@ -46,7 +55,7 @@ public:
     uint32_t          taskCnt        = 0u;
     crsf_Time_t       taskTimeSum    = 0u;
     crsf_MsgLength_t  lastPayloadLen = 0u;
-    crsf_DeviceAddr_t lastOrigAddr   = 0u;
+    crsf_DeviceAddr_t lastOrigAddr   = CRSF_ADDR_BROADCAST;
 };
 
 /* ========================== LOCAL VARIABLES =============================== */
@@ -66,13 +75,13 @@ static crsf_FlightMode_t       lastFlightMode    = {};
 
 /* ========================== LOCAL FUNCTIONS =============================== */
 
-static void Observer( const crsf_Frame_t *frame )
+static void Observer( crsf_Frame_t * const frame )
 {
     (void)frame;
     observedCnt++;
 }
 
-static void ChannelsCallback( const crsf_RcChannels_t *channels )
+static void ChannelsCallback( crsf_RcChannels_t * const channels )
 {
     (void)channels;
     channelsCbCnt++;
@@ -84,25 +93,25 @@ static void LinkStateCallback( crsf_LinkState_t linkState )
     lastLinkState = linkState;
 }
 
-static void BatteryCallback( const crsf_Battery_t *data )
+static void BatteryCallback( crsf_Battery_t * const data )
 {
     batteryCbCnt++;
     lastBattery = *data;
 }
 
-static void LinkStatsCallback( const crsf_LinkStatistics_t *data )
+static void LinkStatsCallback( crsf_LinkStatistics_t * const data )
 {
     linkStatsCbCnt++;
     lastLinkStats = *data;
 }
 
-static void TimingCallback( const crsf_TimingCorrection_t *data )
+static void TimingCallback( crsf_TimingCorrection_t * const data )
 {
     timingCbCnt++;
     lastTiming = *data;
 }
 
-static void FlightModeCallback( const crsf_FlightMode_t *data )
+static void FlightModeCallback( crsf_FlightMode_t * const data )
 {
     flightModeCbCnt++;
     lastFlightMode = *data;
@@ -150,7 +159,7 @@ void Ut_AppCore_DispatchByType( void )
     RecordingHandler            battery( CRSF_FRAMETYPE_BATTERY );
     Crsf::FrameHandler * const  handlers[] = { &vario, &battery };
     UtCrsf::Stack               stack( handlers, 2u );
-    const uint8_t               data[] = { 0x00, 0x10 };
+    uint8_t                     data[] = { 0x00, 0x10 };
 
     stack.phy.Inject_Frame( CRSF_FRAMETYPE_VARIO, data, sizeof( data ) );
     stack.Run();
@@ -170,7 +179,7 @@ void Ut_AppCore_DispatchToAllMatchingHandlers( void )
     RecordingHandler            second( CRSF_FRAMETYPE_VARIO );
     Crsf::FrameHandler * const  handlers[] = { &first, nullptr, &second };
     UtCrsf::Stack               stack( handlers, 3u );
-    const uint8_t               data[] = { 0x00, 0x10 };
+    uint8_t                     data[] = { 0x00, 0x10 };
 
     stack.phy.Inject_Frame( CRSF_FRAMETYPE_VARIO, data, sizeof( data ) );
     stack.Run();
@@ -227,7 +236,7 @@ void Ut_AppCore_FramesPerTaskLimited( void )
     RecordingHandler            vario( CRSF_FRAMETYPE_VARIO );
     Crsf::FrameHandler * const  handlers[] = { &vario };
     UtCrsf::Stack               stack( handlers, 1u );
-    const uint8_t               data[] = { 0x00, 0x10 };
+    uint8_t                     data[] = { 0x00, 0x10 };
 
     for( uint8_t i = 0u; i < 10u; i++ )
     {
@@ -246,11 +255,11 @@ void Ut_AppCore_FramesPerTaskLimited( void )
 void Ut_AppCore_SendExtFrame_OriginIsOwnAddress( void )
 {
     UtCrsf::Stack stack( nullptr, 0u );
-    const uint8_t data[] = { 0x01, 0x00 };
+    uint8_t       data[] = { 0x01, 0x00 };
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, stack.core.Send_ExtFrame( CRSF_FRAMETYPE_PARAM_READ, CRSF_ADDR_VTX, data, sizeof( data ) ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_ADDR_VTX, frame.Dest );
     TEST_ASSERT_EQUAL_HEX8( UtCrsf::OwnAddr, frame.Orig );
@@ -427,10 +436,10 @@ void Ut_TelemetryRx_Callbacks( void )
     Crsf::FrameHandler * const  handlers[] = { &telemetry };
     UtCrsf::Stack               stack( handlers, 1u );
 
-    const uint8_t battery[]   = { 0x00, 0xA8, 0x00, 0x7D, 0x00, 0x03, 0xE8, 55u };
-    const uint8_t linkStats[] = { 60u, 61u, 100u, 0xF6, 1u, 2u, 3u, 70u, 98u, 5u };
-    const uint8_t timing[]    = { CRSF_REMOTE_SUBTYPE_TIMING_CORRECTION, 0x00, 0x00, 0x9C, 0x40, 0xFF, 0xFF, 0xFF, 0x06 };
-    const uint8_t mode[]      = { 'A', 'N', 'G', 'L', 'E', 0x00 };
+    uint8_t       battery[]   = { 0x00, 0xA8, 0x00, 0x7D, 0x00, 0x03, 0xE8, 55u };
+    uint8_t       linkStats[] = { 60u, 61u, 100u, 0xF6, 1u, 2u, 3u, 70u, 98u, 5u };
+    uint8_t       timing[]    = { CRSF_REMOTE_SUBTYPE_TIMING_CORRECTION, 0x00, 0x00, 0x9C, 0x40, 0xFF, 0xFF, 0xFF, 0x06 };
+    uint8_t       mode[]      = { 'A', 'N', 'G', 'L', 'E', 0x00 };
 
     stack.phy.Inject_Frame( CRSF_FRAMETYPE_BATTERY, battery, sizeof( battery ) );
     stack.phy.Inject_Frame( CRSF_FRAMETYPE_LINK_STATISTICS, linkStats, sizeof( linkStats ) );
@@ -439,17 +448,18 @@ void Ut_TelemetryRx_Callbacks( void )
     stack.Run();
 
     TEST_ASSERT_EQUAL_UINT32( 1u, batteryCbCnt );
-    TEST_ASSERT_EQUAL_INT16( 168, lastBattery.Voltage );
+    TEST_ASSERT_EQUAL_HEX16( 0x80A8u, lastBattery.Voltage );    /* 16.8 V with offset 32768 */
     TEST_ASSERT_EQUAL_UINT32( 1000u, lastBattery.CapacityUsed );
     TEST_ASSERT_EQUAL_UINT8( 55u, lastBattery.Remaining );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, linkStatsCbCnt );
-    TEST_ASSERT_EQUAL_INT8( -10, lastLinkStats.UpSnr );
+    TEST_ASSERT_EQUAL_HEX8( 0x76u, lastLinkStats.UpSnr );      /* -10 dB with offset 128 */
+    TEST_ASSERT_EQUAL_HEX8( 0x85u, lastLinkStats.DownSnr );    /* +5 dB with offset 128  */
     TEST_ASSERT_EQUAL_UINT8( 98u, lastLinkStats.DownLinkQuality );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, timingCbCnt );
     TEST_ASSERT_EQUAL_UINT32( 40000u, lastTiming.UpdateInterval );
-    TEST_ASSERT_EQUAL_INT32( -250, lastTiming.Offset );
+    TEST_ASSERT_EQUAL_HEX32( 0x7FFFFF06u, lastTiming.Offset );  /* -250 (100 ns) with offset */
 
     TEST_ASSERT_EQUAL_UINT32( 1u, flightModeCbCnt );
     TEST_ASSERT_EQUAL_STRING( "ANGLE", lastFlightMode.Name );
@@ -469,7 +479,7 @@ void Ut_TelemetryRx_InvalidPayloadCounted( void )
     Crsf::FrameHandler * const  handlers[] = { &telemetry };
     UtCrsf::Stack               stack( handlers, 1u );
 
-    const uint8_t battery[] = { 0x00, 0xA8, 0x00 };
+    uint8_t       battery[] = { 0x00, 0xA8, 0x00 };
 
     stack.phy.Inject_Frame( CRSF_FRAMETYPE_BATTERY, battery, sizeof( battery ) );
     stack.Run();
@@ -490,7 +500,7 @@ void Ut_TelemetryRx_RemoteOtherSubtypeIgnored( void )
     Crsf::FrameHandler * const  handlers[] = { &telemetry };
     UtCrsf::Stack               stack( handlers, 1u );
 
-    const uint8_t remote[] = { 0x01, 0x00, 0x00, 0x9C, 0x40, 0xFF, 0xFF, 0xFF, 0x06 };
+    uint8_t       remote[] = { 0x01, 0x00, 0x00, 0x9C, 0x40, 0xFF, 0xFF, 0xFF, 0x06 };
 
     stack.phy.Inject_ExtFrame( CRSF_FRAMETYPE_REMOTE, UtCrsf::OwnAddr, CRSF_ADDR_RC_TRANSMITTER, remote, sizeof( remote ) );
     stack.Run();
@@ -507,7 +517,7 @@ void Ut_TelemetryTx_LoopBack( void )
     UtCrsf::Stack               txStack( nullptr, 0u );
     Crsf::AppLayer::TelemetryTx telemetryTx( txStack.core );
 
-    const crsf_Battery_t battery = { 151, 230, 2200u, 40u };
+    crsf_Battery_t       battery = { 0x8097u, 0x80E6u, 2200u, 40u };   /* 15.1 V, 23.0 A with offset 32768 */
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_Battery( battery ) );
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_FlightMode( "HORIZON" ) );
@@ -529,8 +539,8 @@ void Ut_TelemetryTx_LoopBack( void )
     rxStack.Run();
 
     TEST_ASSERT_EQUAL_UINT32( 1u, batteryCbCnt );
-    TEST_ASSERT_EQUAL_INT16( 151, lastBattery.Voltage );
-    TEST_ASSERT_EQUAL_INT16( 230, lastBattery.Current );
+    TEST_ASSERT_EQUAL_HEX16( 0x8097u, lastBattery.Voltage );
+    TEST_ASSERT_EQUAL_HEX16( 0x80E6u, lastBattery.Current );
     TEST_ASSERT_EQUAL_UINT32( 2200u, lastBattery.CapacityUsed );
     TEST_ASSERT_EQUAL_STRING( "HORIZON", lastFlightMode.Name );
 }
@@ -544,7 +554,7 @@ void Ut_TelemetryTx_Heartbeat( void )
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_Heartbeat() );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], false );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], CRSF_FLAG_INACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_HEARTBEAT, frame.Type );
     TEST_ASSERT_EQUAL_UINT8( 2u, frame.PayloadLen );
@@ -567,7 +577,7 @@ void Ut_TelemetryTx_RcChannels( void )
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_RcChannels( channels ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], false );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], CRSF_FLAG_INACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_RC_CHANNELS_PACKED, frame.Type );
     TEST_ASSERT_EQUAL_UINT8( 22u, frame.PayloadLen );
@@ -584,7 +594,7 @@ void Ut_TelemetryTx_ParamPing( void )
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_ParamPing( CRSF_ADDR_BROADCAST ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_PARAM_PING, frame.Type );
     TEST_ASSERT_EQUAL_HEX8( CRSF_ADDR_BROADCAST, frame.Dest );
@@ -598,14 +608,14 @@ void Ut_TelemetryTx_Command( void )
 {
     UtCrsf::Stack               stack( nullptr, 0u );
     Crsf::AppLayer::TelemetryTx telemetryTx( stack.core );
-    const uint8_t               power[] = { 14u };
+    uint8_t                     power[] = { 14u };
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, telemetryTx.Send_Command( CRSF_ADDR_VTX, CRSF_CMDID_VTX, CRSF_SUBCMD_VTX_SET_POWER,
                                                                   power, sizeof( power ) ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack.phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
-    const uint8_t crcData[] = { CRSF_FRAMETYPE_COMMAND, CRSF_ADDR_VTX, UtCrsf::OwnAddr,
+    uint8_t       crcData[] = { CRSF_FRAMETYPE_COMMAND, CRSF_ADDR_VTX, UtCrsf::OwnAddr,
                                 CRSF_CMDID_VTX, CRSF_SUBCMD_VTX_SET_POWER, 14u };
     const uint8_t expected[] = { CRSF_CMDID_VTX, CRSF_SUBCMD_VTX_SET_POWER, 14u,
                                  UtCrsf::SpecCommandCrc8( crcData, sizeof( crcData ) ) };
@@ -622,7 +632,7 @@ void Ut_TelemetryTx_CommandTooLongRejected( void )
     Crsf::AppLayer::TelemetryTx telemetryTx( stack.core );
     uint8_t                     data[ CRSF_EXT_PAYLOAD_MAX_LEN ] = { 0u };
 
-    TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, telemetryTx.Send_Command( CRSF_ADDR_VTX, 1u, 1u, data, CRSF_EXT_PAYLOAD_MAX_LEN - 2u ) );
-    TEST_ASSERT_EQUAL( CRSF_REQUEST_OK,    telemetryTx.Send_Command( CRSF_ADDR_VTX, 1u, 1u, data, CRSF_EXT_PAYLOAD_MAX_LEN - 3u ) );
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, telemetryTx.Send_Command( CRSF_ADDR_VTX, CRSF_CMDID_FC, CRSF_SUBCMD_FC_FORCE_DISARM, data, CRSF_EXT_PAYLOAD_MAX_LEN - 2u ) );
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_OK,    telemetryTx.Send_Command( CRSF_ADDR_VTX, CRSF_CMDID_FC, CRSF_SUBCMD_FC_FORCE_DISARM, data, CRSF_EXT_PAYLOAD_MAX_LEN - 3u ) );
     TEST_ASSERT_EQUAL_UINT16( CRSF_FRAME_MAX_LEN, stack.phy.txFrames[ 0 ].Length );
 }

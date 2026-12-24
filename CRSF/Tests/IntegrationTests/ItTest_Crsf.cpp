@@ -54,12 +54,12 @@
 #include "unity.h"                          /* Unity testing framework        */
 #include "IntegrationTesting.h"             /* Integration testing on target  */
 #include "ItCrsf_UsartPhy.hpp"              /* Physical layer over USART      */
-#include "Crsf_TL.hpp"                      /* Transport layer                */
-#include "Crsf_App.hpp"                     /* Application core               */
-#include "Crsf_App_RcChannels.hpp"          /* RC channels handler            */
-#include "Crsf_App_Telemetry.hpp"           /* Telemetry reception / sending  */
-#include "Crsf_App_Params.hpp"              /* Device parameters handler      */
-#include "Crsf_App_Commands.hpp"            /* Direct commands handler        */
+#include "Crsf_TL_Port.hpp"                 /* Transport layer                */
+#include "Crsf_App_Port.hpp"                /* Application core               */
+#include "Crsf_App_RcChannels_Port.hpp"     /* RC channels handler            */
+#include "Crsf_App_Telemetry_Port.hpp"      /* Telemetry reception / sending  */
+#include "Crsf_App_Params_Port.hpp"         /* Device parameters handler      */
+#include "Crsf_App_Commands_Port.hpp"       /* Direct commands handler        */
 #include "Tim_Port.h"                       /* Time base of CRSF tasks        */
 #include "Usart_Port.h"                     /* USART configuration read back  */
 #include "Nvic_Port.h"                      /* Reset of repeated test case    */
@@ -85,7 +85,7 @@ typedef struct
     uint32_t         RcvdCnt;                            /**< Count of received frames               */
     uint32_t         MismatchCnt;                        /**< Received frames different from sent    */
     uint32_t         RandomState;                        /**< State of random generator              */
-    bool             Active;                             /**< Received frames are compared           */
+    crsf_FlagState_t Active;                             /**< Received frames are compared           */
 }   itCrsf_Stream_t;
 
 /** \brief Hook called in every task period of the time base */
@@ -96,47 +96,47 @@ typedef void ( itCrsf_TickHook_t )( uint32_t timeMs );
 static void     It_Crsf_Init                ( usart_XferMode_t xferMode );
 static void     It_Crsf_Init_TimeBase       ( void );
 static void     It_Crsf_HaltGuard_Mark      ( void );
-static void     It_Crsf_Retry_IfHalted      ( bool disturbed );
+static void     It_Crsf_Retry_IfHalted      ( crsf_FlagState_t disturbed );
 static void     It_Crsf_Tick                ( void );
 static void     It_Crsf_Run                 ( uint32_t timeMs );
 static void     It_Crsf_Check_NoErrors      ( void );
 
-static crsf_MsgLength_t It_Crsf_Build_Frame ( uint8_t *frame, uint8_t frameType, const uint8_t *payload, crsf_MsgLength_t payloadLen );
+static crsf_MsgLength_t It_Crsf_Build_Frame ( uint8_t *frame, uint8_t frameType, uint8_t * const payload, crsf_MsgLength_t payloadLen );
 static crsf_MsgLength_t It_Crsf_Build_ExtFrame( uint8_t *frame, uint8_t frameType, uint8_t destAddr, uint8_t origAddr,
-                                                const uint8_t *payload, crsf_MsgLength_t payloadLen );
-static uint8_t  It_Crsf_Crc8                ( uint8_t crc, uint8_t polynomial, const uint8_t *data, crsf_MsgLength_t length );
-static void     It_Crsf_Pack_RcChannels     ( const crsf_RcChannels_t &channels, uint8_t *payload );
+                                                uint8_t * const payload, crsf_MsgLength_t payloadLen );
+static uint8_t  It_Crsf_Crc8                ( uint8_t crc, uint8_t polynomial, uint8_t * const data, crsf_MsgLength_t length );
+static void     It_Crsf_Pack_RcChannels     ( crsf_RcChannels_t &channels, uint8_t *payload );
 static void     It_Crsf_Put16               ( uint8_t *buffer, crsf_MsgLength_t &length, uint16_t value );
 static void     It_Crsf_Put32               ( uint8_t *buffer, crsf_MsgLength_t &length, uint32_t value );
-static void     It_Crsf_PutString           ( uint8_t *buffer, crsf_MsgLength_t &length, const char *text );
+static void     It_Crsf_PutString           ( uint8_t *buffer, crsf_MsgLength_t &length, const crsf_Text_t *text );
 
-static void     It_Crsf_SendFromHandset     ( const uint8_t *frame, crsf_MsgLength_t frameLen );
-static void     It_Crsf_Check_FcFrame       ( uint32_t logIdx, const uint8_t *frame, crsf_MsgLength_t frameLen );
-static void     It_Crsf_Check_HandsetFrame  ( uint32_t logIdx, const uint8_t *frame, crsf_MsgLength_t frameLen );
-static void     It_Crsf_Build_FloatEntry    ( uint8_t *frame, crsf_MsgLength_t &frameLen, int32_t value );
+static void     It_Crsf_SendFromHandset     ( uint8_t * const frame, crsf_MsgLength_t frameLen );
+static void     It_Crsf_Check_FcFrame       ( uint32_t logIdx, uint8_t * const frame, crsf_MsgLength_t frameLen );
+static void     It_Crsf_Check_HandsetFrame  ( uint32_t logIdx, uint8_t * const frame, crsf_MsgLength_t frameLen );
+static void     It_Crsf_Build_FloatEntry    ( uint8_t *frame, crsf_MsgLength_t &frameLen, uint32_t value );
 
-static void     It_Crsf_Record              ( itCrsf_FrameLog_t &log, itCrsf_Stream_t &stream, const crsf_Frame_t *frame );
+static void     It_Crsf_Record              ( itCrsf_FrameLog_t &log, itCrsf_Stream_t &stream, crsf_Frame_t * const frame );
 static void     It_Crsf_Stream_Fill         ( itCrsf_Stream_t &stream, Crsf::TransportLayer &transportLayer, uint32_t framesCnt );
 static uint32_t It_Crsf_Random              ( uint32_t &state, uint32_t range );
-static bool     It_Crsf_TransportFailed     ( void );
+static crsf_FlagState_t It_Crsf_TransportFailed( void );
 static void     It_Crsf_RandomTraffic       ( uint32_t framesCnt );
 
-static void     It_Crsf_HandsetFrameCallback( const crsf_Frame_t *frame );
-static void     It_Crsf_FcFrameCallback     ( const crsf_Frame_t *frame );
-static void     It_Crsf_RcChannelsCallback  ( const crsf_RcChannels_t *channels );
+static void     It_Crsf_HandsetFrameCallback( crsf_Frame_t * const frame );
+static void     It_Crsf_FcFrameCallback     ( crsf_Frame_t * const frame );
+static void     It_Crsf_RcChannelsCallback  ( crsf_RcChannels_t * const channels );
 static void     It_Crsf_LinkStateCallback   ( crsf_LinkState_t linkState );
-static void     It_Crsf_LinkStatsCallback   ( const crsf_LinkStatistics_t *data );
-static void     It_Crsf_BatteryCallback     ( const crsf_Battery_t *data );
-static void     It_Crsf_GpsCallback         ( const crsf_Gps_t *data );
-static void     It_Crsf_AttitudeCallback    ( const crsf_Attitude_t *data );
-static void     It_Crsf_FlightModeCallback  ( const crsf_FlightMode_t *data );
+static void     It_Crsf_LinkStatsCallback   ( crsf_LinkStatistics_t * const data );
+static void     It_Crsf_BatteryCallback     ( crsf_Battery_t * const data );
+static void     It_Crsf_GpsCallback         ( crsf_Gps_t * const data );
+static void     It_Crsf_AttitudeCallback    ( crsf_Attitude_t * const data );
+static void     It_Crsf_FlightModeCallback  ( crsf_FlightMode_t * const data );
 static void     It_Crsf_RcTickHook          ( uint32_t timeMs );
 
 static crsf_RequestState_t It_Crsf_GainGet  ( crsf_ParamValue_t *value );
-static crsf_RequestState_t It_Crsf_GainSet  ( const crsf_ParamValue_t *value );
+static crsf_RequestState_t It_Crsf_GainSet  ( crsf_ParamValue_t * const value );
 static crsf_RequestState_t It_Crsf_ModeGet  ( crsf_ParamValue_t *value );
-static crsf_RequestState_t It_Crsf_ModeSet  ( const crsf_ParamValue_t *value );
-static crsf_CmdAction_t    It_Crsf_DisarmCommand( const crsf_Command_t *command );
+static crsf_RequestState_t It_Crsf_ModeSet  ( crsf_ParamValue_t * const value );
+static crsf_CmdAction_t    It_Crsf_DisarmCommand( crsf_Command_t * const command );
 
 /* ========================= SYMBOLIC CONSTANTS ============================= */
 
@@ -220,7 +220,7 @@ static crsf_CmdAction_t    It_Crsf_DisarmCommand( const crsf_Command_t *command 
 #endif /* IT_FEATURE_UART_PAIR_A_BUS */
 
 /** RC side (handset) - bus A of the pair */
-static constexpr itCrsf_PortConfig_t itCrsf_HandsetPort =
+static itCrsf_PortConfig_t itCrsf_HandsetPort =
 {
     IT_CRSF_HANDSET_BUS,
     IT_CRSF_HANDSET_TX_PIN,
@@ -230,7 +230,7 @@ static constexpr itCrsf_PortConfig_t itCrsf_HandsetPort =
 };
 
 /** Flight controller - bus B of the pair */
-static constexpr itCrsf_PortConfig_t itCrsf_FcPort =
+static itCrsf_PortConfig_t itCrsf_FcPort =
 {
     IT_CRSF_FC_BUS,
     IT_CRSF_FC_TX_PIN,
@@ -271,10 +271,10 @@ static constexpr tim_Counter_t   itCrsf_TaskPeriodUs     = 1000u;
 static constexpr crsf_Time_t     itCrsf_TaskTimeMs       = 1u;
 
 /** Address of RC side (parameter host, command origin) */
-static constexpr uint8_t         itCrsf_HandsetAddr      = CRSF_ADDR_REMOTE_CONTROL;
+static constexpr crsf_DeviceAddr_t itCrsf_HandsetAddr    = CRSF_ADDR_REMOTE_CONTROL;
 
 /** Address of flight controller */
-static constexpr uint8_t         itCrsf_FcAddr           = CRSF_ADDR_FLIGHT_CONTROLLER;
+static constexpr crsf_DeviceAddr_t itCrsf_FcAddr         = CRSF_ADDR_FLIGHT_CONTROLLER;
 
 /** Failsafe timeout of RC channels [ms] */
 static constexpr crsf_Time_t     itCrsf_FailsafeMs       = 100u;
@@ -299,11 +299,11 @@ static constexpr uint8_t         itCrsf_ParamGain        = 1u;
 static constexpr uint8_t         itCrsf_ParamMode        = 2u;
 
 /** Configuration of parameter "Gain" */
-static constexpr int32_t         itCrsf_GainMin          = 0;
-static constexpr int32_t         itCrsf_GainMax          = 1000;
-static constexpr int32_t         itCrsf_GainDefault      = 100;
+static constexpr uint32_t        itCrsf_GainMin          = 0u;
+static constexpr uint32_t        itCrsf_GainMax          = 1000u;
+static constexpr uint32_t        itCrsf_GainDefault      = 100u;
 static constexpr uint8_t         itCrsf_GainDecimals     = 2u;
-static constexpr int32_t         itCrsf_GainStep         = 5;
+static constexpr uint32_t        itCrsf_GainStep         = 5u;
 
 /** Count of random frames of every direction (interrupt mode) */
 static constexpr uint32_t        itCrsf_RandomCntIsr     = 300u;
@@ -334,13 +334,13 @@ static constexpr uint8_t         itCrsf_RandomExtDest    = CRSF_ADDR_DYNAMIC_FIR
 /*------------------------------ Flight controller ---------------------------*/
 
 /** Value of parameter "Gain" */
-static int32_t                   itCrsf_Gain;
+static crsf_ParamNumericValue_t  itCrsf_Gain = CRSF_PARAM_VALUE_OFFSET;
 
 /** Count of "Gain" setter calls */
 static uint32_t                  itCrsf_GainSetCnt;
 
 /** Value of parameter "Mode" */
-static int32_t                   itCrsf_Mode;
+static crsf_ParamNumericValue_t  itCrsf_Mode = CRSF_PARAM_VALUE_OFFSET;
 
 /** Count of force disarm command calls and its last data byte */
 static uint32_t                  itCrsf_DisarmCnt;
@@ -358,9 +358,9 @@ static uint32_t                  itCrsf_LinkStateCnt;
 static crsf_LinkStatistics_t     itCrsf_LinkStatsLast;
 static uint32_t                  itCrsf_LinkStatsCnt;
 
-static const crsf_DeviceInfo_t   itCrsf_DeviceInfo = { "EmBi IT FC", 0x12345678u, 0xCAFE0001u, 0x00010203u, 1u };
+static crsf_DeviceInfo_t         itCrsf_DeviceInfo = { "EmBi IT FC", 0x12345678u, 0xCAFE0001u, 0x00010203u, 1u };
 
-static const crsf_ParamConfig_t  itCrsf_Params[] =
+static crsf_ParamConfig_t        itCrsf_Params[] =
 {
     CRSF_PARAM_FLOAT_ITEM         ( 0u, "Gain", It_Crsf_GainGet, It_Crsf_GainSet, itCrsf_GainMin, itCrsf_GainMax,
                                     itCrsf_GainDefault, itCrsf_GainDecimals, itCrsf_GainStep, "x" ),
@@ -372,7 +372,7 @@ static const crsf_CommandConfig_t itCrsf_Commands[] =
     { CRSF_CMDID_FC, CRSF_SUBCMD_FC_FORCE_DISARM, It_Crsf_DisarmCommand },
 };
 
-static const crsf_TelemetryCallbacks_t itCrsf_FcTelemetryCallbacks =
+static crsf_TelemetryCallbacks_t       itCrsf_FcTelemetryCallbacks =
 {
     nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
     It_Crsf_LinkStatsCallback,
@@ -406,7 +406,7 @@ static crsf_Attitude_t                   itCrsf_AttitudeLast;
 static crsf_FlightMode_t                 itCrsf_FlightModeLast;
 static uint32_t                          itCrsf_TelemetryCnt;
 
-static const crsf_TelemetryCallbacks_t   itCrsf_HandsetTelemetryCallbacks =
+static crsf_TelemetryCallbacks_t         itCrsf_HandsetTelemetryCallbacks =
 {
     It_Crsf_GpsCallback, nullptr, nullptr, nullptr, It_Crsf_BatteryCallback, nullptr, nullptr, nullptr,
     nullptr, nullptr, nullptr, It_Crsf_AttitudeCallback, nullptr, It_Crsf_FlightModeCallback,
@@ -459,9 +459,9 @@ void setUp( void )
     TEST_IGNORE_MESSAGE( "No pair of UARTs (fixture feature UART_PAIR with its pins) known for the board" );
 #endif
 
-    itCrsf_Gain          = itCrsf_GainDefault;
+    itCrsf_Gain          = CRSF_PARAM_VALUE_OFFSET + itCrsf_GainDefault;
     itCrsf_GainSetCnt    = 0u;
-    itCrsf_Mode          = 0;
+    itCrsf_Mode          = CRSF_PARAM_VALUE_OFFSET + 0u;
     itCrsf_DisarmCnt     = 0u;
     itCrsf_DisarmData    = 0u;
     itCrsf_RcCallbackCnt = 0u;
@@ -474,8 +474,8 @@ void setUp( void )
     itCrsf_FcLog.Cnt      = 0u;
     itCrsf_HandsetLog.Cnt = 0u;
 
-    itCrsf_ToFcStream.Active      = false;
-    itCrsf_ToHandsetStream.Active = false;
+    itCrsf_ToFcStream.Active      = CRSF_FLAG_INACTIVE;
+    itCrsf_ToHandsetStream.Active = CRSF_FLAG_INACTIVE;
 }
 
 
@@ -649,9 +649,10 @@ void It_Crsf_RcChannels_StreamStops_FailsafeLinkLost( void )
  */
 void It_Crsf_Telemetry_FcToHandset_FramesAndValuesEqual( void )
 {
-    const crsf_Battery_t  battery  = { 168, -25, 0x00ABCDEFu, 87u };
-    const crsf_Gps_t      gps      = { 481234567, -171234567, 1234u, 35999u, 1250u, 14u };
-    const crsf_Attitude_t attitude = { -12345, 23456, -31415 };
+    /* Signed values with offset (16.8 V / -2.5 A, 48.1234567 / -17.1234567 degree, -12345 / 23456 / -31415 * 100 urad) */
+    crsf_Battery_t        battery  = { 0x8000u + 168u, 0x8000u - 25u, 0x00ABCDEFu, 87u };
+    crsf_Gps_t            gps      = { 0x80000000u + 481234567u, 0x80000000u - 171234567u, 1234u, 35999u, 1250u, 14u };
+    crsf_Attitude_t       attitude = { 0x8000u - 12345u, 0x8000u + 23456u, 0x8000u - 31415u };
 
     uint8_t          payload[ CRSF_PAYLOAD_MAX_LEN ];
     crsf_MsgLength_t payloadLen = 0u;
@@ -670,23 +671,23 @@ void It_Crsf_Telemetry_FcToHandset_FramesAndValuesEqual( void )
 
     /* Battery */
     payloadLen = 0u;
-    It_Crsf_Put16( payload, payloadLen, (uint16_t)battery.Voltage );
-    It_Crsf_Put16( payload, payloadLen, (uint16_t)battery.Current );
+    It_Crsf_Put16( payload, payloadLen, (uint16_t)( battery.Voltage ^ 0x8000u ) );
+    It_Crsf_Put16( payload, payloadLen, (uint16_t)( battery.Current ^ 0x8000u ) );
     payload[ payloadLen++ ] = (uint8_t)( battery.CapacityUsed >> 16u );
     It_Crsf_Put16( payload, payloadLen, (uint16_t)( battery.CapacityUsed & 0xFFFFu ) );
     payload[ payloadLen++ ] = battery.Remaining;
     frameLen = It_Crsf_Build_Frame( itCrsf_Expected, CRSF_FRAMETYPE_BATTERY, payload, payloadLen );
     It_Crsf_Check_HandsetFrame( 0u, itCrsf_Expected, frameLen );
 
-    TEST_ASSERT_EQUAL_INT16 ( battery.Voltage,      itCrsf_BatteryLast.Voltage );
-    TEST_ASSERT_EQUAL_INT16 ( battery.Current,      itCrsf_BatteryLast.Current );
+    TEST_ASSERT_EQUAL_HEX16 ( battery.Voltage,      itCrsf_BatteryLast.Voltage );
+    TEST_ASSERT_EQUAL_HEX16 ( battery.Current,      itCrsf_BatteryLast.Current );
     TEST_ASSERT_EQUAL_UINT32( battery.CapacityUsed, itCrsf_BatteryLast.CapacityUsed );
     TEST_ASSERT_EQUAL_UINT8 ( battery.Remaining,    itCrsf_BatteryLast.Remaining );
 
     /* GPS */
     payloadLen = 0u;
-    It_Crsf_Put32( payload, payloadLen, (uint32_t)gps.Latitude );
-    It_Crsf_Put32( payload, payloadLen, (uint32_t)gps.Longitude );
+    It_Crsf_Put32( payload, payloadLen, (uint32_t)( gps.Latitude ^ 0x80000000u ) );
+    It_Crsf_Put32( payload, payloadLen, (uint32_t)( gps.Longitude ^ 0x80000000u ) );
     It_Crsf_Put16( payload, payloadLen, gps.GroundSpeed );
     It_Crsf_Put16( payload, payloadLen, gps.Heading );
     It_Crsf_Put16( payload, payloadLen, gps.Altitude );
@@ -694,8 +695,8 @@ void It_Crsf_Telemetry_FcToHandset_FramesAndValuesEqual( void )
     frameLen = It_Crsf_Build_Frame( itCrsf_Expected, CRSF_FRAMETYPE_GPS, payload, payloadLen );
     It_Crsf_Check_HandsetFrame( 1u, itCrsf_Expected, frameLen );
 
-    TEST_ASSERT_EQUAL_INT32 ( gps.Latitude,    itCrsf_GpsLast.Latitude );
-    TEST_ASSERT_EQUAL_INT32 ( gps.Longitude,   itCrsf_GpsLast.Longitude );
+    TEST_ASSERT_EQUAL_HEX32 ( gps.Latitude,    itCrsf_GpsLast.Latitude );
+    TEST_ASSERT_EQUAL_HEX32 ( gps.Longitude,   itCrsf_GpsLast.Longitude );
     TEST_ASSERT_EQUAL_UINT16( gps.GroundSpeed, itCrsf_GpsLast.GroundSpeed );
     TEST_ASSERT_EQUAL_UINT16( gps.Heading,     itCrsf_GpsLast.Heading );
     TEST_ASSERT_EQUAL_UINT16( gps.Altitude,    itCrsf_GpsLast.Altitude );
@@ -703,15 +704,15 @@ void It_Crsf_Telemetry_FcToHandset_FramesAndValuesEqual( void )
 
     /* Attitude */
     payloadLen = 0u;
-    It_Crsf_Put16( payload, payloadLen, (uint16_t)attitude.Pitch );
-    It_Crsf_Put16( payload, payloadLen, (uint16_t)attitude.Roll );
-    It_Crsf_Put16( payload, payloadLen, (uint16_t)attitude.Yaw );
+    It_Crsf_Put16( payload, payloadLen, (uint16_t)( attitude.Pitch ^ 0x8000u ) );
+    It_Crsf_Put16( payload, payloadLen, (uint16_t)( attitude.Roll ^ 0x8000u ) );
+    It_Crsf_Put16( payload, payloadLen, (uint16_t)( attitude.Yaw ^ 0x8000u ) );
     frameLen = It_Crsf_Build_Frame( itCrsf_Expected, CRSF_FRAMETYPE_ATTITUDE, payload, payloadLen );
     It_Crsf_Check_HandsetFrame( 2u, itCrsf_Expected, frameLen );
 
-    TEST_ASSERT_EQUAL_INT16( attitude.Pitch, itCrsf_AttitudeLast.Pitch );
-    TEST_ASSERT_EQUAL_INT16( attitude.Roll,  itCrsf_AttitudeLast.Roll );
-    TEST_ASSERT_EQUAL_INT16( attitude.Yaw,   itCrsf_AttitudeLast.Yaw );
+    TEST_ASSERT_EQUAL_HEX16( attitude.Pitch, itCrsf_AttitudeLast.Pitch );
+    TEST_ASSERT_EQUAL_HEX16( attitude.Roll,  itCrsf_AttitudeLast.Roll );
+    TEST_ASSERT_EQUAL_HEX16( attitude.Yaw,   itCrsf_AttitudeLast.Yaw );
 
     /* Flight mode */
     payloadLen = 0u;
@@ -734,7 +735,7 @@ void It_Crsf_Telemetry_FcToHandset_FramesAndValuesEqual( void )
  */
 void It_Crsf_LinkStatistics_HandsetToFc_ValuesDecoded( void )
 {
-    const uint8_t payload[] = { 45u, 47u, 100u, (uint8_t)-7, 1u, 2u, 3u, 60u, 98u, (uint8_t)-11 };
+    uint8_t       payload[] = { 45u, 47u, 100u, 0xF9u, 1u, 2u, 3u, 60u, 98u, 0xF5u };   /* SNR -7 / -11 dB */
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
 
@@ -747,13 +748,13 @@ void It_Crsf_LinkStatistics_HandsetToFc_ValuesDecoded( void )
     TEST_ASSERT_EQUAL_UINT8( 45u,  itCrsf_LinkStatsLast.UpRssiAnt1 );
     TEST_ASSERT_EQUAL_UINT8( 47u,  itCrsf_LinkStatsLast.UpRssiAnt2 );
     TEST_ASSERT_EQUAL_UINT8( 100u, itCrsf_LinkStatsLast.UpLinkQuality );
-    TEST_ASSERT_EQUAL_INT8 ( -7,   itCrsf_LinkStatsLast.UpSnr );
+    TEST_ASSERT_EQUAL_HEX8 ( 0x79u, itCrsf_LinkStatsLast.UpSnr );     /* -7 dB with offset 128  */
     TEST_ASSERT_EQUAL_UINT8( 1u,   itCrsf_LinkStatsLast.ActiveAntenna );
     TEST_ASSERT_EQUAL_UINT8( 2u,   itCrsf_LinkStatsLast.RfProfile );
     TEST_ASSERT_EQUAL_UINT8( 3u,   itCrsf_LinkStatsLast.UpRfPower );
     TEST_ASSERT_EQUAL_UINT8( 60u,  itCrsf_LinkStatsLast.DownRssi );
     TEST_ASSERT_EQUAL_UINT8( 98u,  itCrsf_LinkStatsLast.DownLinkQuality );
-    TEST_ASSERT_EQUAL_INT8 ( -11,  itCrsf_LinkStatsLast.DownSnr );
+    TEST_ASSERT_EQUAL_HEX8 ( 0x75u, itCrsf_LinkStatsLast.DownSnr );   /* -11 dB with offset 128 */
 }
 
 /*--------------------------- Device parameters ------------------------------*/
@@ -808,7 +809,7 @@ void It_Crsf_ParamPing_DeviceInfoReturned( void )
  */
 void It_Crsf_ParamRead_FloatParameter_EntryReturned( void )
 {
-    const uint8_t    request[]   = { itCrsf_ParamGain, 0u };
+    uint8_t          request[]   = { itCrsf_ParamGain, 0u };
     crsf_MsgLength_t expectedLen = 0u;
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
@@ -836,7 +837,7 @@ void It_Crsf_ParamRead_FloatParameter_EntryReturned( void )
  */
 void It_Crsf_ParamWrite_FloatInRange_SetterCalledAndEntryReturned( void )
 {
-    const uint8_t    request[]   = { itCrsf_ParamGain, 0x00u, 0x00u, 0x00u, 0xFAu };
+    uint8_t          request[]   = { itCrsf_ParamGain, 0x00u, 0x00u, 0x00u, 0xFAu };
     crsf_MsgLength_t expectedLen = 0u;
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
@@ -847,7 +848,7 @@ void It_Crsf_ParamWrite_FloatInRange_SetterCalledAndEntryReturned( void )
     It_Crsf_Run( 10u );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, itCrsf_GainSetCnt );
-    TEST_ASSERT_EQUAL_INT32( 250, itCrsf_Gain );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 250u, itCrsf_Gain );
 
     It_Crsf_Build_FloatEntry( itCrsf_Expected, expectedLen, 250 );
 
@@ -867,7 +868,7 @@ void It_Crsf_ParamWrite_FloatInRange_SetterCalledAndEntryReturned( void )
  */
 void It_Crsf_ParamWrite_FloatOutOfRange_ValueUnchanged( void )
 {
-    const uint8_t    request[]   = { itCrsf_ParamGain, 0x00u, 0x00u, 0x13u, 0x88u };
+    uint8_t          request[]   = { itCrsf_ParamGain, 0x00u, 0x00u, 0x13u, 0x88u };
     crsf_MsgLength_t expectedLen = 0u;
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
@@ -878,7 +879,7 @@ void It_Crsf_ParamWrite_FloatOutOfRange_ValueUnchanged( void )
     It_Crsf_Run( 10u );
 
     TEST_ASSERT_EQUAL_UINT32( 0u, itCrsf_GainSetCnt );
-    TEST_ASSERT_EQUAL_INT32( itCrsf_GainDefault, itCrsf_Gain );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + itCrsf_GainDefault, itCrsf_Gain );
 
     It_Crsf_Build_FloatEntry( itCrsf_Expected, expectedLen, itCrsf_GainDefault );
 
@@ -898,7 +899,7 @@ void It_Crsf_ParamWrite_FloatOutOfRange_ValueUnchanged( void )
  */
 void It_Crsf_ParamWrite_TextSelection_OptionSelected( void )
 {
-    const uint8_t    request[]   = { itCrsf_ParamMode, 2u };
+    uint8_t          request[]   = { itCrsf_ParamMode, 2u };
     uint8_t          payload[ CRSF_PAYLOAD_MAX_LEN ];
     crsf_MsgLength_t payloadLen  = 0u;
 
@@ -909,7 +910,7 @@ void It_Crsf_ParamWrite_TextSelection_OptionSelected( void )
     It_Crsf_SendFromHandset( itCrsf_Frame, frameLen );
     It_Crsf_Run( 10u );
 
-    TEST_ASSERT_EQUAL_INT32( 2, itCrsf_Mode );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 2u, itCrsf_Mode );
 
     payload[ payloadLen++ ] = itCrsf_ParamMode;     /* Parameter number   */
     payload[ payloadLen++ ] = 0u;                   /* Chunks remaining   */
@@ -946,8 +947,8 @@ void It_Crsf_Command_ForceDisarm_ExecutedAndAcknowledged( void )
 {
     uint8_t          payload[ CRSF_PAYLOAD_MAX_LEN ] = { CRSF_CMDID_FC, CRSF_SUBCMD_FC_FORCE_DISARM, 0xABu };
     crsf_MsgLength_t payloadLen = 3u;
-    const uint8_t    reqHeader[] = { CRSF_FRAMETYPE_COMMAND, itCrsf_FcAddr, itCrsf_HandsetAddr };
-    const uint8_t    ackHeader[] = { CRSF_FRAMETYPE_COMMAND, itCrsf_HandsetAddr, itCrsf_FcAddr };
+    uint8_t          reqHeader[] = { CRSF_FRAMETYPE_COMMAND, itCrsf_FcAddr, itCrsf_HandsetAddr };
+    uint8_t          ackHeader[] = { CRSF_FRAMETYPE_COMMAND, itCrsf_HandsetAddr, itCrsf_FcAddr };
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
 
@@ -996,7 +997,7 @@ void It_Crsf_Command_ForceDisarm_ExecutedAndAcknowledged( void )
 void It_Crsf_Command_InvalidCommandCrc_IgnoredWithoutAck( void )
 {
     uint8_t          payload[ 4u ] = { CRSF_CMDID_FC, CRSF_SUBCMD_FC_FORCE_DISARM, 0xABu, 0u };
-    const uint8_t    reqHeader[]   = { CRSF_FRAMETYPE_COMMAND, itCrsf_FcAddr, itCrsf_HandsetAddr };
+    uint8_t          reqHeader[]   = { CRSF_FRAMETYPE_COMMAND, itCrsf_FcAddr, itCrsf_HandsetAddr };
 
     It_Crsf_Init( USART_XFER_MODE_DMA );
 
@@ -1044,7 +1045,7 @@ void It_Crsf_CorruptedFrame_Dropped_FollowingFrameReceived( void )
     const crsf_MsgLength_t corruptedLen = It_Crsf_Build_Frame( itCrsf_Frame, CRSF_FRAMETYPE_RC_CHANNELS_PACKED, payload, 22u );
     itCrsf_Frame[ corruptedLen - 1u ] ^= 0xFFu;
 
-    const uint8_t linkStats[] = { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u };
+    uint8_t       linkStats[] = { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u };
     const crsf_MsgLength_t validLen = It_Crsf_Build_Frame( validFrame, CRSF_FRAMETYPE_LINK_STATISTICS, linkStats, sizeof( linkStats ) );
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, itCrsf_HandsetTl.Send_RawFrame( itCrsf_Frame, corruptedLen ) );
@@ -1197,7 +1198,7 @@ static void It_Crsf_HaltGuard_Mark( void )
  *
  * \param disturbed [in]: Traffic has transport failure
  */
-static void It_Crsf_Retry_IfHalted( bool disturbed )
+static void It_Crsf_Retry_IfHalted( crsf_FlagState_t disturbed )
 {
     tim_Counter_t refCnt  = 0u;
     tim_Counter_t haltCnt = 0u;
@@ -1205,11 +1206,19 @@ static void It_Crsf_Retry_IfHalted( bool disturbed )
     (void)Tim_Get_Counter( IT_CRSF_REF_TIM,  &refCnt );
     (void)Tim_Get_Counter( IT_CRSF_HALT_TIM, &haltCnt );
 
-    const uint32_t runUs   = refCnt - itCrsf_HaltRefMark;
-    const uint32_t totalUs = (uint32_t)(uint16_t)( haltCnt - itCrsf_HaltTimMark ) * itCrsf_HaltTickUs;
-    const bool     halted  = ( ( runUs + itCrsf_HaltMinUs ) <= totalUs );
+    const uint32_t         runUs   = refCnt - itCrsf_HaltRefMark;
+    const uint32_t         totalUs = (uint32_t)(uint16_t)( haltCnt - itCrsf_HaltTimMark ) * itCrsf_HaltTickUs;
+    crsf_FlagState_t halted = CRSF_FLAG_INACTIVE;
+    if( ( runUs + itCrsf_HaltMinUs ) <= totalUs )
+    {
+        halted = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        halted = CRSF_FLAG_INACTIVE;
+    }
 
-    if( ( true == disturbed ) && ( true == halted ) && ( itCrsf_RetryMax > IntegrationTesting_Get_Stage() ) )
+    if( ( CRSF_FLAG_ACTIVE == disturbed ) && ( CRSF_FLAG_ACTIVE == halted ) && ( itCrsf_RetryMax > IntegrationTesting_Get_Stage() ) )
     {
         TEST_MESSAGE( "Debug halt disturbed USART, test repeated" );
 
@@ -1217,11 +1226,17 @@ static void It_Crsf_Retry_IfHalted( bool disturbed )
 
         Nvic_Set_SystemReset();
     }
-    else if( true == disturbed )
+    else if( CRSF_FLAG_ACTIVE == disturbed )
     {
         /* Failure is reported by the test case */
-        TEST_MESSAGE( ( true == halted ) ? "Transport failure during debug halt, repetitions exhausted"
-                                         : "Transport failure without debug halt" );
+        if( CRSF_FLAG_ACTIVE == halted )
+        {
+            TEST_MESSAGE( "Transport failure during debug halt, repetitions exhausted" );
+        }
+        else
+        {
+            TEST_MESSAGE( "Transport failure without debug halt" );
+        }
     }
     else
     {
@@ -1241,13 +1256,13 @@ static void It_Crsf_Tick( void )
 /**
  * \brief Runs both stacks with 1 ms task period until condition is fulfilled or timeout
  *
- * \param condition [in]: Callable returning true when waiting is finished
+ * \param condition [in]: Callable returning \ref CRSF_FLAG_ACTIVE when waiting is finished
  * \param timeoutMs [in]: Maximal waiting time [ms]
  *
  * \return Final value of condition
  */
 template< typename CONDITION >
-static bool It_Crsf_RunUntil( CONDITION condition, uint32_t timeoutMs )
+static crsf_FlagState_t It_Crsf_RunUntil( CONDITION condition, uint32_t timeoutMs )
 {
     tim_Counter_t lastCnt   = 0u;
     tim_Counter_t actualCnt = 0u;
@@ -1290,7 +1305,7 @@ static bool It_Crsf_RunUntil( CONDITION condition, uint32_t timeoutMs )
  */
 static void It_Crsf_Run( uint32_t timeMs )
 {
-    (void)It_Crsf_RunUntil( []() { return ( false ); }, timeMs );
+    (void)It_Crsf_RunUntil( []() { return ( CRSF_FLAG_INACTIVE ); }, timeMs );
 }
 
 
@@ -1321,9 +1336,9 @@ static void It_Crsf_Check_NoErrors( void )
  *
  * \return Frame length
  */
-static crsf_MsgLength_t It_Crsf_Build_Frame( uint8_t *frame, uint8_t frameType, const uint8_t *payload, crsf_MsgLength_t payloadLen )
+static crsf_MsgLength_t It_Crsf_Build_Frame( uint8_t *frame, uint8_t frameType, uint8_t * const payload, crsf_MsgLength_t payloadLen )
 {
-    frame[ 0u ] = CRSF_SYNC_BYTE;
+    frame[ 0u ] = CRSF_SYNC_BYTE_VALUE;
     frame[ 1u ] = (uint8_t)( payloadLen + 2u );
     frame[ 2u ] = frameType;
 
@@ -1344,7 +1359,7 @@ static crsf_MsgLength_t It_Crsf_Build_Frame( uint8_t *frame, uint8_t frameType, 
  * \return Frame length
  */
 static crsf_MsgLength_t It_Crsf_Build_ExtFrame( uint8_t *frame, uint8_t frameType, uint8_t destAddr, uint8_t origAddr,
-                                                const uint8_t *payload, crsf_MsgLength_t payloadLen )
+                                                uint8_t * const payload, crsf_MsgLength_t payloadLen )
 {
     uint8_t extPayload[ CRSF_PAYLOAD_MAX_LEN ];
 
@@ -1371,7 +1386,7 @@ static crsf_MsgLength_t It_Crsf_Build_ExtFrame( uint8_t *frame, uint8_t frameTyp
  *
  * \return CRC
  */
-static uint8_t It_Crsf_Crc8( uint8_t crc, uint8_t polynomial, const uint8_t *data, crsf_MsgLength_t length )
+static uint8_t It_Crsf_Crc8( uint8_t crc, uint8_t polynomial, uint8_t * const data, crsf_MsgLength_t length )
 {
     for( crsf_MsgLength_t byteIdx = 0u; length > byteIdx; byteIdx++ )
     {
@@ -1379,7 +1394,14 @@ static uint8_t It_Crsf_Crc8( uint8_t crc, uint8_t polynomial, const uint8_t *dat
 
         for( uint8_t bitIdx = 0u; 8u > bitIdx; bitIdx++ )
         {
-            crc = ( 0u != ( crc & 0x80u ) ) ? (uint8_t)( ( crc << 1u ) ^ polynomial ) : (uint8_t)( crc << 1u );
+            if( 0u != ( crc & 0x80u ) )
+            {
+                crc = (uint8_t)( ( crc << 1u ) ^ polynomial );
+            }
+            else
+            {
+                crc = (uint8_t)( crc << 1u );
+            }
         }
     }
 
@@ -1393,7 +1415,7 @@ static uint8_t It_Crsf_Crc8( uint8_t crc, uint8_t polynomial, const uint8_t *dat
  * \param channels [in]: Raw channel values
  * \param payload [out]: Packed payload (22 bytes)
  */
-static void It_Crsf_Pack_RcChannels( const crsf_RcChannels_t &channels, uint8_t *payload )
+static void It_Crsf_Pack_RcChannels( crsf_RcChannels_t &channels, uint8_t *payload )
 {
     for( uint8_t byteIdx = 0u; 22u > byteIdx; byteIdx++ )
     {
@@ -1429,7 +1451,7 @@ static void It_Crsf_Put32( uint8_t *buffer, crsf_MsgLength_t &length, uint32_t v
 
 
 /** \brief Appends null-terminated string (including terminator) */
-static void It_Crsf_PutString( uint8_t *buffer, crsf_MsgLength_t &length, const char *text )
+static void It_Crsf_PutString( uint8_t *buffer, crsf_MsgLength_t &length, const crsf_Text_t *text )
 {
     for( uint8_t charIdx = 0u; '\0' != text[ charIdx ]; charIdx++ )
     {
@@ -1447,7 +1469,7 @@ static void It_Crsf_PutString( uint8_t *buffer, crsf_MsgLength_t &length, const 
  * \param frameLen [out]: Frame length
  * \param value     [in]: Expected value
  */
-static void It_Crsf_Build_FloatEntry( uint8_t *frame, crsf_MsgLength_t &frameLen, int32_t value )
+static void It_Crsf_Build_FloatEntry( uint8_t *frame, crsf_MsgLength_t &frameLen, uint32_t value )
 {
     uint8_t          payload[ CRSF_PAYLOAD_MAX_LEN ];
     crsf_MsgLength_t payloadLen = 0u;
@@ -1476,19 +1498,31 @@ static void It_Crsf_Build_FloatEntry( uint8_t *frame, crsf_MsgLength_t &frameLen
  * \param frame    [in]: Raw frame
  * \param frameLen [in]: Frame length
  */
-static void It_Crsf_SendFromHandset( const uint8_t *frame, crsf_MsgLength_t frameLen )
+static void It_Crsf_SendFromHandset( uint8_t * const frame, crsf_MsgLength_t frameLen )
 {
     const uint32_t fcFramesCnt = itCrsf_FcLog.Cnt;
 
     TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, itCrsf_HandsetTl.Send_RawFrame( frame, frameLen ) );
 
-    TEST_ASSERT_TRUE_MESSAGE( It_Crsf_RunUntil( [ fcFramesCnt ]() { return ( fcFramesCnt < itCrsf_FcLog.Cnt ); }, itCrsf_FrameTimeout ),
+    TEST_ASSERT_TRUE_MESSAGE( It_Crsf_RunUntil( [ fcFramesCnt ]()
+    {
+        crsf_FlagState_t received = CRSF_FLAG_INACTIVE;
+        if( fcFramesCnt < itCrsf_FcLog.Cnt )
+        {
+            received = CRSF_FLAG_ACTIVE;
+        }
+        else
+        {
+            received = CRSF_FLAG_INACTIVE;
+        }
+        return ( received );
+    }, itCrsf_FrameTimeout ),
                               "Frame not received by flight controller" );
 }
 
 
 /** \brief Compares frame received by the flight controller with expected frame */
-static void It_Crsf_Check_FcFrame( uint32_t logIdx, const uint8_t *frame, crsf_MsgLength_t frameLen )
+static void It_Crsf_Check_FcFrame( uint32_t logIdx, uint8_t * const frame, crsf_MsgLength_t frameLen )
 {
     TEST_ASSERT_TRUE_MESSAGE( logIdx < itCrsf_FcLog.Cnt, "Frame not received by flight controller" );
     TEST_ASSERT_EQUAL_UINT8_MESSAGE( frameLen, itCrsf_FcLog.RawLen[ logIdx ], "Length of frame received by flight controller" );
@@ -1497,7 +1531,7 @@ static void It_Crsf_Check_FcFrame( uint32_t logIdx, const uint8_t *frame, crsf_M
 
 
 /** \brief Compares frame received by RC side with expected frame */
-static void It_Crsf_Check_HandsetFrame( uint32_t logIdx, const uint8_t *frame, crsf_MsgLength_t frameLen )
+static void It_Crsf_Check_HandsetFrame( uint32_t logIdx, uint8_t * const frame, crsf_MsgLength_t frameLen )
 {
     TEST_ASSERT_TRUE_MESSAGE( logIdx < itCrsf_HandsetLog.Cnt, "Frame not received by RC side" );
     TEST_ASSERT_EQUAL_UINT8_MESSAGE( frameLen, itCrsf_HandsetLog.RawLen[ logIdx ], "Length of frame received by RC side" );
@@ -1513,18 +1547,36 @@ static void It_Crsf_Check_HandsetFrame( uint32_t logIdx, const uint8_t *frame, c
  * \param stream [in/out]: Stream of frames sent to the receiving side
  * \param frame      [in]: Received frame
  */
-static void It_Crsf_Record( itCrsf_FrameLog_t &log, itCrsf_Stream_t &stream, const crsf_Frame_t *frame )
+static void It_Crsf_Record( itCrsf_FrameLog_t &log, itCrsf_Stream_t &stream, crsf_Frame_t * const frame )
 {
-    if( true == stream.Active )
+    if( CRSF_FLAG_ACTIVE == stream.Active )
     {
-        bool equal = ( 0u < stream.Count ) && ( frame->RawLen == stream.Len[ stream.Head ] );
-
-        for( crsf_MsgLength_t byteIdx = 0u; ( true == equal ) && ( frame->RawLen > byteIdx ); byteIdx++ )
+        crsf_FlagState_t equal = CRSF_FLAG_INACTIVE;
+        if( ( 0u < stream.Count ) && ( frame->RawLen == stream.Len[ stream.Head ] ) )
         {
-            equal = ( frame->Raw[ byteIdx ] == stream.Frames[ stream.Head ][ byteIdx ] );
+            equal = CRSF_FLAG_ACTIVE;
+        }
+        else
+        {
+            equal = CRSF_FLAG_INACTIVE;
         }
 
-        if( false == equal )
+        for( crsf_MsgLength_t byteIdx = 0u;
+             ( CRSF_FLAG_ACTIVE == equal   ) &&
+             ( frame->RawLen    > byteIdx );
+             byteIdx++ )
+        {
+            if( frame->Raw[ byteIdx ] != stream.Frames[ stream.Head ][ byteIdx ] )
+            {
+                equal = CRSF_FLAG_INACTIVE;
+            }
+            else
+            {
+                /* Byte received as sent */
+            }
+        }
+
+        if( CRSF_FLAG_INACTIVE == equal )
         {
             stream.MismatchCnt++;
         }
@@ -1644,21 +1696,32 @@ static uint32_t It_Crsf_Random( uint32_t &state, uint32_t range )
 
 
 /**
- * \brief Returns true if random traffic has transport failure - USART error, invalid
+ * \brief Returns \ref CRSF_FLAG_ACTIVE if random traffic has transport failure - USART error, invalid
  *        or lost frame (frame different from the expected one)
  */
-static bool It_Crsf_TransportFailed( void )
+static crsf_FlagState_t It_Crsf_TransportFailed( void )
 {
-    return ( ( 0u != itCrsf_ToFcStream.MismatchCnt                       ) ||
-             ( 0u != itCrsf_ToHandsetStream.MismatchCnt                  ) ||
-             ( 0u != itCrsf_HandsetPhy.Get_ErrorCnt()                    ) ||
-             ( 0u != itCrsf_FcPhy.Get_ErrorCnt()                         ) ||
-             ( 0u != itCrsf_HandsetTl.Get_StatCounter().CrcErrorCnt      ) ||
-             ( 0u != itCrsf_FcTl.Get_StatCounter().CrcErrorCnt           ) ||
-             ( 0u != itCrsf_HandsetTl.Get_StatCounter().LengthErrorCnt   ) ||
-             ( 0u != itCrsf_FcTl.Get_StatCounter().LengthErrorCnt        ) ||
-             ( 0u != itCrsf_HandsetTl.Get_StatCounter().DiscardedByteCnt ) ||
-             ( 0u != itCrsf_FcTl.Get_StatCounter().DiscardedByteCnt      ) );
+    crsf_FlagState_t failed = CRSF_FLAG_INACTIVE;
+
+    if( ( 0u != itCrsf_ToFcStream.MismatchCnt                       ) ||
+        ( 0u != itCrsf_ToHandsetStream.MismatchCnt                  ) ||
+        ( 0u != itCrsf_HandsetPhy.Get_ErrorCnt()                    ) ||
+        ( 0u != itCrsf_FcPhy.Get_ErrorCnt()                         ) ||
+        ( 0u != itCrsf_HandsetTl.Get_StatCounter().CrcErrorCnt      ) ||
+        ( 0u != itCrsf_FcTl.Get_StatCounter().CrcErrorCnt           ) ||
+        ( 0u != itCrsf_HandsetTl.Get_StatCounter().LengthErrorCnt   ) ||
+        ( 0u != itCrsf_FcTl.Get_StatCounter().LengthErrorCnt        ) ||
+        ( 0u != itCrsf_HandsetTl.Get_StatCounter().DiscardedByteCnt ) ||
+        ( 0u != itCrsf_FcTl.Get_StatCounter().DiscardedByteCnt      )    )
+    {
+        failed = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        failed = CRSF_FLAG_INACTIVE;
+    }
+
+    return ( failed );
 }
 
 
@@ -1679,7 +1742,7 @@ static void It_Crsf_RandomTraffic( uint32_t framesCnt )
         streams[ streamIdx ]->RcvdCnt     = 0u;
         streams[ streamIdx ]->MismatchCnt = 0u;
         streams[ streamIdx ]->RandomState = 0x9E3779B9u + ( streamIdx * 0x01234567u );
-        streams[ streamIdx ]->Active      = true;
+        streams[ streamIdx ]->Active      = CRSF_FLAG_ACTIVE;
     }
 
     It_Crsf_HaltGuard_Mark();
@@ -1690,13 +1753,42 @@ static void It_Crsf_RandomTraffic( uint32_t framesCnt )
         It_Crsf_Stream_Fill( itCrsf_ToFcStream,      itCrsf_HandsetTl, framesCnt );
         It_Crsf_Stream_Fill( itCrsf_ToHandsetStream, itCrsf_FcTl,      framesCnt );
 
-        return ( ( ( framesCnt <= itCrsf_ToFcStream.RcvdCnt ) && ( framesCnt <= itCrsf_ToHandsetStream.RcvdCnt ) ) ||
-                 ( true == It_Crsf_TransportFailed() ) );
+        crsf_FlagState_t stop = CRSF_FLAG_INACTIVE;
+        if( ( ( framesCnt <= itCrsf_ToFcStream.RcvdCnt ) &&
+              ( framesCnt <= itCrsf_ToHandsetStream.RcvdCnt ) ) ||
+            ( CRSF_FLAG_ACTIVE == It_Crsf_TransportFailed() ) )
+        {
+            stop = CRSF_FLAG_ACTIVE;
+        }
+        else
+        {
+            stop = CRSF_FLAG_INACTIVE;
+        }
+        return ( stop );
     }, itCrsf_RandomTimeout );
 
-    const bool finished = ( framesCnt <= itCrsf_ToFcStream.RcvdCnt ) && ( framesCnt <= itCrsf_ToHandsetStream.RcvdCnt );
+    crsf_FlagState_t finished = CRSF_FLAG_INACTIVE;
+    if( ( framesCnt <= itCrsf_ToFcStream.RcvdCnt ) &&
+        ( framesCnt <= itCrsf_ToHandsetStream.RcvdCnt ) )
+    {
+        finished = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        finished = CRSF_FLAG_INACTIVE;
+    }
 
-    It_Crsf_Retry_IfHalted( ( false == finished ) || ( true == It_Crsf_TransportFailed() ) );
+    crsf_FlagState_t retry = CRSF_FLAG_INACTIVE;
+    if( ( CRSF_FLAG_INACTIVE == finished ) ||
+        ( CRSF_FLAG_ACTIVE   == It_Crsf_TransportFailed() ) )
+    {
+        retry = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        retry = CRSF_FLAG_INACTIVE;
+    }
+    It_Crsf_Retry_IfHalted( retry );
 
     /* Possible surplus frames */
     It_Crsf_Run( 5u );
@@ -1716,21 +1808,21 @@ static void It_Crsf_RandomTraffic( uint32_t framesCnt )
 /*-------------------------------- Callbacks ---------------------------------*/
 
 /** \brief Frame callback of RC side application core */
-static void It_Crsf_HandsetFrameCallback( const crsf_Frame_t *frame )
+static void It_Crsf_HandsetFrameCallback( crsf_Frame_t * const frame )
 {
     It_Crsf_Record( itCrsf_HandsetLog, itCrsf_ToHandsetStream, frame );
 }
 
 
 /** \brief Frame callback of flight controller application core */
-static void It_Crsf_FcFrameCallback( const crsf_Frame_t *frame )
+static void It_Crsf_FcFrameCallback( crsf_Frame_t * const frame )
 {
     It_Crsf_Record( itCrsf_FcLog, itCrsf_ToFcStream, frame );
 }
 
 
 /** \brief RC channels received by the flight controller */
-static void It_Crsf_RcChannelsCallback( const crsf_RcChannels_t *channels )
+static void It_Crsf_RcChannelsCallback( crsf_RcChannels_t * const channels )
 {
     itCrsf_RcLast = *channels;
     itCrsf_RcCallbackCnt++;
@@ -1750,7 +1842,7 @@ static void It_Crsf_LinkStateCallback( crsf_LinkState_t linkState )
 
 
 /** \brief Link statistics received by the flight controller */
-static void It_Crsf_LinkStatsCallback( const crsf_LinkStatistics_t *data )
+static void It_Crsf_LinkStatsCallback( crsf_LinkStatistics_t * const data )
 {
     itCrsf_LinkStatsLast = *data;
     itCrsf_LinkStatsCnt++;
@@ -1758,7 +1850,7 @@ static void It_Crsf_LinkStatsCallback( const crsf_LinkStatistics_t *data )
 
 
 /** \brief Battery telemetry received by RC side */
-static void It_Crsf_BatteryCallback( const crsf_Battery_t *data )
+static void It_Crsf_BatteryCallback( crsf_Battery_t * const data )
 {
     itCrsf_BatteryLast = *data;
     itCrsf_TelemetryCnt++;
@@ -1766,7 +1858,7 @@ static void It_Crsf_BatteryCallback( const crsf_Battery_t *data )
 
 
 /** \brief GPS telemetry received by RC side */
-static void It_Crsf_GpsCallback( const crsf_Gps_t *data )
+static void It_Crsf_GpsCallback( crsf_Gps_t * const data )
 {
     itCrsf_GpsLast = *data;
     itCrsf_TelemetryCnt++;
@@ -1774,7 +1866,7 @@ static void It_Crsf_GpsCallback( const crsf_Gps_t *data )
 
 
 /** \brief Attitude telemetry received by RC side */
-static void It_Crsf_AttitudeCallback( const crsf_Attitude_t *data )
+static void It_Crsf_AttitudeCallback( crsf_Attitude_t * const data )
 {
     itCrsf_AttitudeLast = *data;
     itCrsf_TelemetryCnt++;
@@ -1782,7 +1874,7 @@ static void It_Crsf_AttitudeCallback( const crsf_Attitude_t *data )
 
 
 /** \brief Flight mode telemetry received by RC side */
-static void It_Crsf_FlightModeCallback( const crsf_FlightMode_t *data )
+static void It_Crsf_FlightModeCallback( crsf_FlightMode_t * const data )
 {
     itCrsf_FlightModeLast = *data;
     itCrsf_TelemetryCnt++;
@@ -1822,7 +1914,7 @@ static crsf_RequestState_t It_Crsf_GainGet( crsf_ParamValue_t *value )
 
 
 /** \brief Setter of parameter "Gain" */
-static crsf_RequestState_t It_Crsf_GainSet( const crsf_ParamValue_t *value )
+static crsf_RequestState_t It_Crsf_GainSet( crsf_ParamValue_t * const value )
 {
     itCrsf_Gain = value->Number;
     itCrsf_GainSetCnt++;
@@ -1839,7 +1931,7 @@ static crsf_RequestState_t It_Crsf_ModeGet( crsf_ParamValue_t *value )
 
 
 /** \brief Setter of parameter "Mode" */
-static crsf_RequestState_t It_Crsf_ModeSet( const crsf_ParamValue_t *value )
+static crsf_RequestState_t It_Crsf_ModeSet( crsf_ParamValue_t * const value )
 {
     itCrsf_Mode = value->Number;
     return ( CRSF_REQUEST_OK );
@@ -1847,9 +1939,17 @@ static crsf_RequestState_t It_Crsf_ModeSet( const crsf_ParamValue_t *value )
 
 
 /** \brief Force disarm command of the flight controller */
-static crsf_CmdAction_t It_Crsf_DisarmCommand( const crsf_Command_t *command )
+static crsf_CmdAction_t It_Crsf_DisarmCommand( crsf_Command_t * const command )
 {
-    itCrsf_DisarmData = ( 0u < command->DataLen ) ? command->Data[ 0u ] : 0u;
+    itCrsf_DisarmData = 0u;
+    if( 0u < command->DataLen )
+    {
+        itCrsf_DisarmData = command->Data[ 0u ];
+    }
+    else
+    {
+        itCrsf_DisarmData = 0u;
+    }
     itCrsf_DisarmCnt++;
 
     return ( CRSF_CMD_ACTION_TAKEN );

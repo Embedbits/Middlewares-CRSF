@@ -8,7 +8,7 @@
 /* ============================= INCLUDES =================================== */
 #include "unity.h"                          /* Unity testing framework        */
 #include "UtCrsf_Helpers.hpp"               /* Test stack                     */
-#include "Crsf_App_Params.hpp"              /* Code under test                */
+#include "Crsf_App_Params_Port.hpp"         /* Code under test                */
 #include <string.h>                         /* strcpy, strlen, memcpy         */
 /* ========================= SYMBOLIC CONSTANTS ============================= */
 
@@ -26,34 +26,34 @@ static constexpr uint8_t ParamsCount     = 9u;
 
 /* ========================== LOCAL VARIABLES =============================== */
 
-static int32_t          gainValue      = 150;
+static crsf_ParamNumericValue_t gainValue = CRSF_PARAM_VALUE_OFFSET + 150u;
 static uint32_t         gainSetCnt     = 0u;
-static int32_t          modeValue      = 1;
+static crsf_ParamNumericValue_t modeValue = CRSF_PARAM_VALUE_OFFSET + 1u;
 static uint32_t         modeSetCnt     = 0u;
-static char             pilotName[ 32 ] = "Quad";
+static crsf_Text_t      pilotName[ 32 ] = "Quad";
 static uint32_t         pilotSetCnt    = 0u;
 static crsf_CmdStatus_t calibStatus    = CRSF_CMD_READY;
-static int32_t          calibLastAction = -1;
+static crsf_ParamNumericValue_t calibLastAction = 0xFFFFFFFFu;
 static uint32_t         calibSetCnt    = 0u;
-static int32_t          longValue      = 0;
+static crsf_ParamNumericValue_t longValue = CRSF_PARAM_VALUE_OFFSET + 0u;
 
 /** Long options forcing entry into several chunks */
-static const char longOptions[] =
+static const crsf_Text_t longOptions[] =
     "Option number zero;Option number one;Option number two;Option number three;"
     "Option number four;Option number five";
 
 /* ========================== LOCAL FUNCTIONS =============================== */
 
 static crsf_RequestState_t Get_Gain( crsf_ParamValue_t *value )        { value->Number = gainValue; return ( CRSF_REQUEST_OK ); }
-static crsf_RequestState_t Set_Gain( const crsf_ParamValue_t *value )  { gainValue = value->Number; gainSetCnt++; return ( CRSF_REQUEST_OK ); }
+static crsf_RequestState_t Set_Gain( crsf_ParamValue_t * const value )  { gainValue = value->Number; gainSetCnt++; return ( CRSF_REQUEST_OK ); }
 static crsf_RequestState_t Get_Mode( crsf_ParamValue_t *value )        { value->Number = modeValue; return ( CRSF_REQUEST_OK ); }
-static crsf_RequestState_t Set_Mode( const crsf_ParamValue_t *value )  { modeValue = value->Number; modeSetCnt++; return ( CRSF_REQUEST_OK ); }
+static crsf_RequestState_t Set_Mode( crsf_ParamValue_t * const value )  { modeValue = value->Number; modeSetCnt++; return ( CRSF_REQUEST_OK ); }
 static crsf_RequestState_t Get_Pilot( crsf_ParamValue_t *value )       { value->Text = pilotName; return ( CRSF_REQUEST_OK ); }
 static crsf_RequestState_t Get_Version( crsf_ParamValue_t *value )     { value->Text = "1.2.3"; return ( CRSF_REQUEST_OK ); }
 static crsf_RequestState_t Get_Long( crsf_ParamValue_t *value )        { value->Number = longValue; return ( CRSF_REQUEST_OK ); }
 static crsf_RequestState_t Get_Failing( crsf_ParamValue_t *value )     { (void)value; return ( CRSF_REQUEST_ERROR ); }
 
-static crsf_RequestState_t Set_Pilot( const crsf_ParamValue_t *value )
+static crsf_RequestState_t Set_Pilot( crsf_ParamValue_t * const value )
 {
     strcpy( pilotName, value->Text );
     pilotSetCnt++;
@@ -62,17 +62,25 @@ static crsf_RequestState_t Set_Pilot( const crsf_ParamValue_t *value )
 
 static crsf_RequestState_t Get_Calibrate( crsf_ParamValue_t *value )
 {
-    value->Number = calibStatus;
-    value->Text   = ( CRSF_CMD_PROGRESS == calibStatus ) ? "Calibrating" : "";
+    value->Number = CRSF_PARAM_VALUE_OFFSET + calibStatus;
+    value->Text = "";
+    if( CRSF_CMD_PROGRESS == calibStatus )
+    {
+        value->Text = "Calibrating";
+    }
+    else
+    {
+        value->Text = "";
+    }
     return ( CRSF_REQUEST_OK );
 }
 
-static crsf_RequestState_t Set_Calibrate( const crsf_ParamValue_t *value )
+static crsf_RequestState_t Set_Calibrate( crsf_ParamValue_t * const value )
 {
     calibLastAction = value->Number;
     calibSetCnt++;
 
-    if( CRSF_CMD_START == value->Number )
+    if( ( CRSF_PARAM_VALUE_OFFSET + CRSF_CMD_START ) == value->Number )
     {
         calibStatus = CRSF_CMD_PROGRESS;
     }
@@ -83,7 +91,7 @@ static crsf_RequestState_t Set_Calibrate( const crsf_ParamValue_t *value )
 static crsf_ParamVisibility_t Get_HiddenVisibility( void ) { return ( CRSF_PARAM_HIDDEN ); }
 
 /** Device information */
-static const crsf_DeviceInfo_t deviceInfo = { "EmBi FC", 0x12345678u, 0x00010002u, 0x00030004u, 7u };
+static crsf_DeviceInfo_t       deviceInfo = { "EmBi FC", 0x12345678u, 0x00010002u, 0x00030004u, 7u };
 
 /** Parameters configuration */
 static crsf_ParamConfig_t paramsConfig[ ParamsCount ] =
@@ -109,7 +117,7 @@ static uint16_t entryLen = 0u;
 /* ========================== HELPER FUNCTIONS ============================== */
 
 /** Sends request and returns count of response frames */
-static uint8_t Request( uint8_t type, uint8_t dest, const uint8_t *payload, uint8_t payloadLen )
+static uint8_t Request( uint8_t type, uint8_t dest, uint8_t * const payload, uint8_t payloadLen )
 {
     stack->phy.Clear_Tx();
     stack->phy.Inject_ExtFrame( type, dest, UtCrsf::HostAddr, payload, payloadLen );
@@ -126,11 +134,11 @@ static uint8_t Request( uint8_t type, uint8_t dest, const uint8_t *payload, uint
  */
 static uint8_t ReadChunk( uint8_t paramNumber, uint8_t chunkNumber )
 {
-    const uint8_t request[] = { paramNumber, chunkNumber };
+    uint8_t       request[] = { paramNumber, chunkNumber };
 
     TEST_ASSERT_EQUAL_UINT8( 1u, Request( CRSF_FRAMETYPE_PARAM_READ, UtCrsf::OwnAddr, request, sizeof( request ) ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_PARAM_ENTRY, frame.Type );
     TEST_ASSERT_EQUAL_HEX8( UtCrsf::HostAddr, frame.Dest );
@@ -169,7 +177,7 @@ static void ReadEntry( uint8_t paramNumber )
 
 
 /** Writes parameter and checks that the actual entry (chunk 0) is answered */
-static void Write( uint8_t paramNumber, const uint8_t *data, uint8_t dataLen )
+static void Write( uint8_t paramNumber, uint8_t * const data, uint8_t dataLen )
 {
     uint8_t request[ 64 ];
 
@@ -178,7 +186,7 @@ static void Write( uint8_t paramNumber, const uint8_t *data, uint8_t dataLen )
 
     TEST_ASSERT_EQUAL_UINT8( 1u, Request( CRSF_FRAMETYPE_PARAM_WRITE, UtCrsf::OwnAddr, request, static_cast<uint8_t>( dataLen + 1u ) ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_PARAM_ENTRY, frame.Type );
     TEST_ASSERT_EQUAL_HEX8( UtCrsf::HostAddr, frame.Dest );
@@ -190,19 +198,19 @@ static void Write( uint8_t paramNumber, const uint8_t *data, uint8_t dataLen )
 
 
 /** Builds expected header of entry: parent, type, name */
-static uint16_t ExpectedHeader( uint8_t *buffer, uint8_t parent, uint8_t type, const char *name )
+static uint16_t ExpectedHeader( uint8_t *buffer, uint8_t parent, uint8_t type, const crsf_Text_t *name )
 {
     buffer[ 0 ] = parent;
     buffer[ 1 ] = type;
-    strcpy( reinterpret_cast<char *>( &buffer[ 2 ] ), name );
+    strcpy( reinterpret_cast<crsf_Text_t *>( &buffer[ 2 ] ), name );
 
     return ( static_cast<uint16_t>( 3u + strlen( name ) ) );
 }
 
 
-static uint16_t PutI32( uint8_t *buffer, uint16_t pos, int32_t value )
+static uint16_t PutI32( uint8_t *buffer, uint16_t pos, uint32_t value )
 {
-    const uint32_t raw = static_cast<uint32_t>( value );
+    const uint32_t raw = value;
 
     buffer[ pos++ ] = static_cast<uint8_t>( raw >> 24u );
     buffer[ pos++ ] = static_cast<uint8_t>( raw >> 16u );
@@ -213,9 +221,9 @@ static uint16_t PutI32( uint8_t *buffer, uint16_t pos, int32_t value )
 }
 
 
-static uint16_t PutString( uint8_t *buffer, uint16_t pos, const char *text )
+static uint16_t PutString( uint8_t *buffer, uint16_t pos, const crsf_Text_t *text )
 {
-    strcpy( reinterpret_cast<char *>( &buffer[ pos ] ), text );
+    strcpy( reinterpret_cast<crsf_Text_t *>( &buffer[ pos ] ), text );
 
     return ( static_cast<uint16_t>( pos + strlen( text ) + 1u ) );
 }
@@ -224,16 +232,16 @@ static uint16_t PutString( uint8_t *buffer, uint16_t pos, const char *text )
 
 void setUp( void )
 {
-    gainValue       = 150;
+    gainValue       = CRSF_PARAM_VALUE_OFFSET + 150u;
     gainSetCnt      = 0u;
-    modeValue       = 1;
+    modeValue       = CRSF_PARAM_VALUE_OFFSET + 1u;
     modeSetCnt      = 0u;
     strcpy( pilotName, "Quad" );
     pilotSetCnt     = 0u;
     calibStatus     = CRSF_CMD_READY;
-    calibLastAction = -1;
+    calibLastAction = 0xFFFFFFFFu;
     calibSetCnt     = 0u;
-    longValue       = 0;
+    longValue       = CRSF_PARAM_VALUE_OFFSET + 0u;
 
     params = new Crsf::AppLayer::Params( deviceInfo, paramsConfig, ParamsCount );
 
@@ -257,7 +265,7 @@ void Ut_Params_Ping_DeviceInfo( void )
 {
     TEST_ASSERT_EQUAL_UINT8( 1u, Request( CRSF_FRAMETYPE_PARAM_PING, UtCrsf::OwnAddr, nullptr, 0u ) );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     const uint8_t expected[] = { 'E', 'm', 'B', 'i', ' ', 'F', 'C', 0x00,
                                  0x12, 0x34, 0x56, 0x78,
@@ -419,7 +427,7 @@ void Ut_Params_Read_HiddenAndGetterFailure( void )
     TEST_ASSERT_EQUAL_HEX8( CRSF_PARAM_FLOAT | 0x80u, entry[ 1 ] );
 
     /* Value behind "Hidden\0" is default 3 */
-    const uint8_t value[] = { 0x00, 0x00, 0x00, 0x03 };
+    uint8_t       value[] = { 0x00, 0x00, 0x00, 0x03 };
 
     TEST_ASSERT_EQUAL_HEX8_ARRAY( value, &entry[ 2u + 7u ], sizeof( value ) );
 }
@@ -468,7 +476,7 @@ void Ut_Params_Read_ChunksConsistent( void )
 {
     (void)ReadChunk( ParamLong, 0u );
 
-    longValue = 3;
+    longValue = CRSF_PARAM_VALUE_OFFSET + 3u;
 
     (void)ReadChunk( ParamLong, 1u );
     (void)ReadChunk( ParamLong, 2u );
@@ -488,7 +496,7 @@ void Ut_Params_Read_ChunksConsistent( void )
 /** Not existing chunk is not answered */
 void Ut_Params_Read_ChunkOutOfRange( void )
 {
-    const uint8_t request[] = { ParamGain, 1u };
+    uint8_t       request[] = { ParamGain, 1u };
 
     TEST_ASSERT_EQUAL_UINT8( 0u, Request( CRSF_FRAMETYPE_PARAM_READ, UtCrsf::OwnAddr, request, sizeof( request ) ) );
 }
@@ -497,7 +505,7 @@ void Ut_Params_Read_ChunkOutOfRange( void )
 /** Read request without chunk number is ignored */
 void Ut_Params_Read_ShortRequestIgnored( void )
 {
-    const uint8_t request[] = { ParamGain };
+    uint8_t       request[] = { ParamGain };
 
     TEST_ASSERT_EQUAL_UINT8( 0u, Request( CRSF_FRAMETYPE_PARAM_READ, UtCrsf::OwnAddr, request, sizeof( request ) ) );
 }
@@ -507,12 +515,12 @@ void Ut_Params_Read_ShortRequestIgnored( void )
 /** FLOAT write in range calls setter and answers new value */
 void Ut_Params_Write_Float( void )
 {
-    const uint8_t value[] = { 0x00, 0x00, 0x01, 0x2C };     /* 300 */
+    uint8_t       value[] = { 0x00, 0x00, 0x01, 0x2C };     /* 300 */
 
     Write( ParamGain, value, sizeof( value ) );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, gainSetCnt );
-    TEST_ASSERT_EQUAL_INT32( 300, gainValue );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 300u, gainValue );
     TEST_ASSERT_EQUAL_HEX8_ARRAY( value, &entry[ 2u + 5u ], sizeof( value ) );
 }
 
@@ -520,16 +528,16 @@ void Ut_Params_Write_Float( void )
 /** FLOAT write out of range or with short data is not passed to setter */
 void Ut_Params_Write_FloatOutOfRange( void )
 {
-    const uint8_t tooHigh[] = { 0x00, 0x00, 0x01, 0xF5 };   /* 501 */
-    const uint8_t negative[] = { 0xFF, 0xFF, 0xFF, 0xFF };  /* -1  */
-    const uint8_t shortData[] = { 0x00, 0x01 };
+    uint8_t       tooHigh[] = { 0x00, 0x00, 0x01, 0xF5 };   /* 501 */
+    uint8_t       negative[] = { 0xFF, 0xFF, 0xFF, 0xFF };  /* -1  */
+    uint8_t       shortData[] = { 0x00, 0x01 };
 
     Write( ParamGain, tooHigh, sizeof( tooHigh ) );
     Write( ParamGain, negative, sizeof( negative ) );
     Write( ParamGain, shortData, sizeof( shortData ) );
 
     TEST_ASSERT_EQUAL_UINT32( 0u, gainSetCnt );
-    TEST_ASSERT_EQUAL_INT32( 150, gainValue );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 150u, gainValue );
 
     const uint8_t actual[] = { 0x00, 0x00, 0x00, 0x96 };
 
@@ -539,36 +547,36 @@ void Ut_Params_Write_FloatOutOfRange( void )
 
 void Ut_Params_Write_TextSelection( void )
 {
-    const uint8_t valid[]   = { 2u };
-    const uint8_t invalid[] = { 3u };
+    uint8_t       valid[]   = { 2u };
+    uint8_t       invalid[] = { 3u };
 
     Write( ParamMode, valid, sizeof( valid ) );
 
-    TEST_ASSERT_EQUAL_INT32( 2, modeValue );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 2u, modeValue );
 
     Write( ParamMode, invalid, sizeof( invalid ) );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, modeSetCnt );
-    TEST_ASSERT_EQUAL_INT32( 2, modeValue );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 2u, modeValue );
 }
 
 
 void Ut_Params_Write_String( void )
 {
-    const uint8_t value[] = { 'R', 'a', 'c', 'e', 'r', 0x00 };
+    uint8_t       value[] = { 'R', 'a', 'c', 'e', 'r', 0x00 };
 
     Write( ParamPilot, value, sizeof( value ) );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, pilotSetCnt );
     TEST_ASSERT_EQUAL_STRING( "Racer", pilotName );
-    TEST_ASSERT_EQUAL_STRING( "Racer", reinterpret_cast<const char *>( &entry[ 2u + 6u ] ) );
+    TEST_ASSERT_EQUAL_STRING( "Racer", reinterpret_cast<const crsf_Text_t *>( &entry[ 2u + 6u ] ) );
 }
 
 
 /** Too long string is truncated to maximal length of parameter */
 void Ut_Params_Write_StringTruncated( void )
 {
-    const uint8_t value[] = { 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 0x00 };
+    uint8_t       value[] = { 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 0x00 };
 
     Write( ParamPilot, value, sizeof( value ) );
 
@@ -579,26 +587,26 @@ void Ut_Params_Write_StringTruncated( void )
 /** Command START is passed to setter, the answer contains new status */
 void Ut_Params_Write_CommandStart( void )
 {
-    const uint8_t start[] = { CRSF_CMD_START };
+    uint8_t       start[] = { CRSF_CMD_START };
 
     Write( ParamCalibrate, start, sizeof( start ) );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, calibSetCnt );
-    TEST_ASSERT_EQUAL_INT32( CRSF_CMD_START, calibLastAction );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + CRSF_CMD_START, calibLastAction );
 
     /* Status behind "Calibrate\0", then timeout and info */
     TEST_ASSERT_EQUAL_UINT8( CRSF_CMD_PROGRESS, entry[ 2u + 10u ] );
     TEST_ASSERT_EQUAL_UINT8( 50u, entry[ 2u + 11u ] );
-    TEST_ASSERT_EQUAL_STRING( "Calibrating", reinterpret_cast<const char *>( &entry[ 2u + 12u ] ) );
+    TEST_ASSERT_EQUAL_STRING( "Calibrating", reinterpret_cast<const crsf_Text_t *>( &entry[ 2u + 12u ] ) );
 }
 
 
 /** POLL only answers actual status, feedback values are not accepted */
 void Ut_Params_Write_CommandPollAndInvalidAction( void )
 {
-    const uint8_t poll[]     = { CRSF_CMD_POLL };
-    const uint8_t progress[] = { CRSF_CMD_PROGRESS };
-    const uint8_t cancel[]   = { CRSF_CMD_CANCEL };
+    uint8_t       poll[]     = { CRSF_CMD_POLL };
+    uint8_t       progress[] = { CRSF_CMD_PROGRESS };
+    uint8_t       cancel[]   = { CRSF_CMD_CANCEL };
 
     Write( ParamCalibrate, poll, sizeof( poll ) );
     Write( ParamCalibrate, progress, sizeof( progress ) );
@@ -608,21 +616,21 @@ void Ut_Params_Write_CommandPollAndInvalidAction( void )
     Write( ParamCalibrate, cancel, sizeof( cancel ) );
 
     TEST_ASSERT_EQUAL_UINT32( 1u, calibSetCnt );
-    TEST_ASSERT_EQUAL_INT32( CRSF_CMD_CANCEL, calibLastAction );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + CRSF_CMD_CANCEL, calibLastAction );
 }
 
 
 /** Read only parameter, folder, info and root folder are answered without change */
 void Ut_Params_Write_NotWritable( void )
 {
-    const uint8_t value[] = { 0x00, 0x00, 0x00, 0x01 };
+    uint8_t       value[] = { 0x00, 0x00, 0x00, 0x01 };
 
     Write( ParamReadOnly, value, sizeof( value ) );
     Write( ParamSettings, value, sizeof( value ) );
     Write( ParamVersion, value, sizeof( value ) );
     Write( 0u, value, sizeof( value ) );
 
-    TEST_ASSERT_EQUAL_INT32( 150, gainValue );
+    TEST_ASSERT_EQUAL_HEX32( CRSF_PARAM_VALUE_OFFSET + 150u, gainValue );
     TEST_ASSERT_EQUAL_HEX8( CRSF_PARAM_FOLDER, entry[ 1 ] );
 }
 
@@ -630,7 +638,7 @@ void Ut_Params_Write_NotWritable( void )
 /** Write of not existing parameter is answered by OUT_OF_RANGE entry */
 void Ut_Params_Write_OutOfRange( void )
 {
-    const uint8_t value[] = { 0x01 };
+    uint8_t       value[] = { 0x01 };
 
     Write( ParamsCount + 1u, value, sizeof( value ) );
 
@@ -653,7 +661,7 @@ void Ut_Params_RequestEntryUpdate( void )
 
     TEST_ASSERT_EQUAL_UINT8( 1u, stack->phy.txFramesCnt );
 
-    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], true );
+    const UtCrsf::parsedFrame_t frame = UtCrsf::Parse_Tx( stack->phy.txFrames[ 0 ], CRSF_FLAG_ACTIVE );
 
     TEST_ASSERT_EQUAL_HEX8( CRSF_FRAMETYPE_PARAM_ENTRY, frame.Type );
     TEST_ASSERT_EQUAL_HEX8( UtCrsf::HostAddr, frame.Dest );

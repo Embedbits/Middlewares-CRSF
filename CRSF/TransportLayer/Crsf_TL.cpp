@@ -1,14 +1,15 @@
 /**
  * \author Mr.Nobody
  * \file Crsf_TL.cpp
- * \ingroup Crsf
+ * \ingroup Crsf_TL
  * \brief CRSF Transport Layer (TL) - frame search, check and transmission.
  */
 
 /* ============================= INCLUDES =================================== */
 #include "Crsf_TL.hpp"                      /* Self include                   */
-#include "Crsf_Crc.hpp"                     /* CRC calculation                */
-#include "Crsf_Types.h"                     /* Module types definition        */
+#include "Crsf_TL_Port.hpp"                 /* Own port file include          */
+#include "Crsf_TL_Types.h"                  /* Module types definitions       */
+#include "Crsf_Crc_Port.hpp"                /* CRC calculation                */
 /* ============================= TYPEDEFS =================================== */
 
 /* ======================= FORWARD DECLARATIONS ============================= */
@@ -65,7 +66,8 @@ void Crsf::TransportLayer::Task( crsf_Time_t taskTime )
         timeSinceLastFrame = timeSinceLastFrameMax;
     }
 
-    if( ( 0u < rxCount ) && ( rxStallTimeout > rxStallTime ) )
+    if( ( 0u             < rxCount     ) &&
+        ( rxStallTimeout > rxStallTime )    )
     {
         rxStallTime += taskTime;
     }
@@ -93,9 +95,18 @@ void Crsf::TransportLayer::Task( crsf_Time_t taskTime )
 crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
 {
     crsf_RequestState_t retState  = CRSF_REQUEST_ERROR;
-    bool                searching = ( CRSF_TL_ACTIVE == moduleState );
+    crsf_FlagState_t    searching = CRSF_FLAG_INACTIVE;
 
-    for( ; true == searching; )
+    if( CRSF_TL_ACTIVE == moduleState )
+    {
+        searching = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        searching = CRSF_FLAG_INACTIVE;
+    }
+
+    for( ; CRSF_FLAG_ACTIVE == searching; )
     {
         const parseResult_t parseResult = Parse_Frame();
 
@@ -115,7 +126,7 @@ crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
             timeSinceLastFrame = 0u;
 
             retState  = CRSF_REQUEST_OK;
-            searching = false;
+            searching = CRSF_FLAG_INACTIVE;
         }
         else if( PARSE_NEED_MORE_DATA == parseResult )
         {
@@ -127,7 +138,8 @@ crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
             {
                 rxStallTime = 0u;
             }
-            else if( ( 0u < rxCount ) && ( rxStallTimeout <= rxStallTime ) )
+            else if( ( 0u             <  rxCount     ) &&
+                     ( rxStallTimeout <= rxStallTime )    )
             {
                 /* Incomplete frame without continuation - it is broken, search
                    for the next frame start behind its first byte */
@@ -137,7 +149,7 @@ crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
             else
             {
                 /* Nothing new received - no complete frame available */
-                searching = false;
+                searching = CRSF_FLAG_INACTIVE;
             }
         }
         else
@@ -160,12 +172,14 @@ crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
  * \return \ref CRSF_REQUEST_ERROR if parameters are invalid or the queue is full
  */
 crsf_RequestState_t Crsf::TransportLayer::Send_Frame( crsf_FrameType_t frameType,
-                                                       const uint8_t * const payload, crsf_MsgLength_t payloadLen )
+                                                       crsf_RawByte_t * const payload,
+                                                       crsf_MsgLength_t payloadLen )
 {
     crsf_RequestState_t retState = CRSF_REQUEST_ERROR;
 
-    if( ( CRSF_PAYLOAD_MAX_LEN >= payloadLen ) &&
-        ( ( nullptr != payload ) || ( 0u == payloadLen ) ) )
+    if( ( CRSF_PAYLOAD_MAX_LEN >= payloadLen      ) &&
+        ( ( nullptr            != payload    ) ||
+          ( 0u                 == payloadLen )    )    )
     {
         txFrame_t * const txFrame = Reserve_TxFrame();
 
@@ -215,13 +229,16 @@ crsf_RequestState_t Crsf::TransportLayer::Send_Frame( crsf_FrameType_t frameType
  * \return \ref CRSF_REQUEST_ERROR if parameters are invalid or the queue is full
  */
 crsf_RequestState_t Crsf::TransportLayer::Send_ExtFrame( crsf_FrameType_t frameType,
-                                                          crsf_DeviceAddr_t destAddr, crsf_DeviceAddr_t origAddr,
-                                                          const uint8_t * const payload, crsf_MsgLength_t payloadLen )
+                                                          crsf_DeviceAddr_t destAddr,
+                                                          crsf_DeviceAddr_t origAddr,
+                                                          crsf_RawByte_t * const payload,
+                                                          crsf_MsgLength_t payloadLen )
 {
     crsf_RequestState_t retState = CRSF_REQUEST_ERROR;
 
-    if( ( CRSF_EXT_PAYLOAD_MAX_LEN >= payloadLen ) &&
-        ( ( nullptr != payload ) || ( 0u == payloadLen ) ) )
+    if( ( CRSF_EXT_PAYLOAD_MAX_LEN >= payloadLen      ) &&
+        ( ( nullptr                != payload    ) ||
+          ( 0u                     == payloadLen )    )    )
     {
         txFrame_t * const txFrame = Reserve_TxFrame();
 
@@ -272,14 +289,14 @@ crsf_RequestState_t Crsf::TransportLayer::Send_ExtFrame( crsf_FrameType_t frameT
  *
  * \return \ref CRSF_REQUEST_ERROR if frame is invalid or the queue is full
  */
-crsf_RequestState_t Crsf::TransportLayer::Send_RawFrame( const uint8_t * const frame, crsf_MsgLength_t frameLen )
+crsf_RequestState_t Crsf::TransportLayer::Send_RawFrame( crsf_RawByte_t * const frame, crsf_MsgLength_t frameLen )
 {
     crsf_RequestState_t retState = CRSF_REQUEST_ERROR;
 
-    if( ( nullptr                                         != frame              ) &&
-        ( ( CRSF_FRAME_HEADER_LEN + CRSF_FRAME_LENGTH_MIN ) <= frameLen         ) &&
-        ( CRSF_FRAME_MAX_LEN                              >= frameLen           ) &&
-        ( ( frameLen - CRSF_FRAME_HEADER_LEN )            == frame[ lengthPos ] )    )
+    if( ( nullptr                                           != frame              ) &&
+        ( ( CRSF_FRAME_HEADER_LEN + CRSF_FRAME_LENGTH_MIN ) <= frameLen           ) &&
+        ( CRSF_FRAME_MAX_LEN                                >= frameLen           ) &&
+        ( ( frameLen - CRSF_FRAME_HEADER_LEN )              == frame[ lengthPos ] )    )
     {
         txFrame_t * const txFrame = Reserve_TxFrame();
 
@@ -339,14 +356,14 @@ crsf_DeviceAddr_t Crsf::TransportLayer::Get_DeviceAddr( void ) const
  *
  * \param syncByte [in]: Sync byte
  */
-void Crsf::TransportLayer::Set_TxSyncByte( crsf_DeviceAddr_t syncByte )
+void Crsf::TransportLayer::Set_TxSyncByte( crsf_SyncByte_t syncByte )
 {
     txSyncByte = syncByte;
 }
 
 
 /** \brief Returns sync byte of transmitted frames */
-crsf_DeviceAddr_t Crsf::TransportLayer::Get_TxSyncByte( void ) const
+crsf_SyncByte_t Crsf::TransportLayer::Get_TxSyncByte( void ) const
 {
     return ( txSyncByte );
 }
@@ -382,7 +399,7 @@ crsf_SyncMode_t Crsf::TransportLayer::Get_SyncMode( void ) const
 
 
 /** \brief Returns count of free places in transmit queue */
-uint8_t Crsf::TransportLayer::Get_TxQueueFreeCnt( void ) const
+crsf_TxQueueIndex_t Crsf::TransportLayer::Get_TxQueueFreeCnt( void ) const
 {
     return ( txQueueLen - txCount );
 }
@@ -457,43 +474,72 @@ Crsf::TransportLayer::parseResult_t Crsf::TransportLayer::Parse_Frame( void )
     {
         parseResult = PARSE_NEED_MORE_DATA;
     }
-    else if( false == Is_SyncByte( rxBuffer[ 0u ] ) )
+    else
     {
-        statsCounter.DiscardedByteCnt++;
+        const crsf_FlagState_t syncState = Get_SyncByteStatus( rxBuffer[ 0u ] );
+
+        if( CRSF_FLAG_INACTIVE == syncState )
+        {
+            statsCounter.DiscardedByteCnt++;
+            Drop_RxBytes( 1u );
+
+            parseResult = PARSE_BYTE_DROPPED;
+        }
+        else if( CRSF_FRAME_HEADER_LEN > rxCount )
+        {
+            parseResult = PARSE_NEED_MORE_DATA;
+        }
+        else
+        {
+            parseResult = Parse_FrameBody();
+        }
+    }
+
+    return ( parseResult );
+}
+
+
+/**
+ * \brief Checks length field and CRC of frame starting by a valid sync byte
+ *
+ * Reception buffer contains at least sync byte and length field.
+ *
+ * \return Result of check. Invalid first byte is dropped.
+ */
+Crsf::TransportLayer::parseResult_t Crsf::TransportLayer::Parse_FrameBody( void )
+{
+    parseResult_t          parseResult = PARSE_NEED_MORE_DATA;
+    const crsf_MsgLength_t lengthField = rxBuffer[ lengthPos ];
+
+    if( ( CRSF_FRAME_LENGTH_MIN > lengthField ) ||
+        ( CRSF_FRAME_LENGTH_MAX < lengthField )    )
+    {
+        statsCounter.LengthErrorCnt++;
         Drop_RxBytes( 1u );
 
         parseResult = PARSE_BYTE_DROPPED;
     }
-    else if( CRSF_FRAME_HEADER_LEN > rxCount )
+    else if( ( lengthField + CRSF_FRAME_HEADER_LEN ) > rxCount )
     {
         parseResult = PARSE_NEED_MORE_DATA;
     }
     else
     {
-        const crsf_MsgLength_t lengthField = rxBuffer[ lengthPos ];
+        const crsf_MsgLength_t  crcPos     = lengthField + CRSF_FRAME_HEADER_LEN - CRSF_FRAME_CRC_LEN;
+        const crsf_Crc8_t       frameCrc   = Crc8::frameCrc.Get_Crc( &rxBuffer[ typePos ],
+                                                                     lengthField - CRSF_FRAME_CRC_LEN );
+        const crsf_FrameType_t  frameType  = static_cast<crsf_FrameType_t>( rxBuffer[ typePos ] );
+        const crsf_HeaderType_t headerType = Crsf_Get_HeaderType( frameType );
 
-        if( ( CRSF_FRAME_LENGTH_MIN > lengthField ) ||
-            ( CRSF_FRAME_LENGTH_MAX < lengthField )    )
-        {
-            statsCounter.LengthErrorCnt++;
-            Drop_RxBytes( 1u );
-
-            parseResult = PARSE_BYTE_DROPPED;
-        }
-        else if( ( lengthField + CRSF_FRAME_HEADER_LEN ) > rxCount )
-        {
-            parseResult = PARSE_NEED_MORE_DATA;
-        }
-        else if( Crc8::frameCrc.Get_Crc( &rxBuffer[ typePos ], lengthField - CRSF_FRAME_CRC_LEN ) !=
-                 rxBuffer[ lengthField + CRSF_FRAME_HEADER_LEN - CRSF_FRAME_CRC_LEN ] )
+        if( frameCrc != rxBuffer[ crcPos ] )
         {
             statsCounter.CrcErrorCnt++;
             Drop_RxBytes( 1u );
 
             parseResult = PARSE_BYTE_DROPPED;
         }
-        else if( ( CRSF_HEADER_EXTENDED == Crsf_Get_HeaderType( rxBuffer[ typePos ] ) ) &&
-                 ( ( CRSF_FRAME_LENGTH_MIN + CRSF_FRAME_EXT_HEADER_LEN ) > lengthField )  )
+        else if( ( CRSF_HEADER_EXTENDED                                  == headerType  ) &&
+                 ( ( CRSF_FRAME_LENGTH_MIN + CRSF_FRAME_EXT_HEADER_LEN ) >  lengthField )    )
         {
             /* Extended frame too short for its header */
             statsCounter.LengthErrorCnt++;
@@ -541,17 +587,27 @@ void Crsf::TransportLayer::Drop_RxBytes( crsf_MsgLength_t count )
  *
  * \param byte [in]: Checked byte
  *
- * \return True for serial sync byte, broadcast address (not in
- *         \ref CRSF_SYNC_NO_BROADCAST mode) and own address, always true in
- *         \ref CRSF_SYNC_ANY mode
+ * \return \ref CRSF_FLAG_ACTIVE for serial sync byte, an allowed broadcast
+ *         address and own address, always active in \ref CRSF_SYNC_ANY mode
  */
-bool Crsf::TransportLayer::Is_SyncByte( uint8_t byte ) const
+crsf_FlagState_t Crsf::TransportLayer::Get_SyncByteStatus( crsf_RawByte_t byte ) const
 {
-    return ( ( CRSF_SYNC_ANY            == syncMode      ) ||
-             ( CRSF_SYNC_BYTE           == byte          ) ||
-             ( ( CRSF_ADDR_BROADCAST    == byte     ) &&
-               ( CRSF_SYNC_NO_BROADCAST != syncMode )    ) ||
-             ( deviceAddress            == byte          )    );
+    crsf_FlagState_t sync = CRSF_FLAG_INACTIVE;
+
+    if( ( CRSF_SYNC_ANY            == syncMode      ) ||
+        ( CRSF_SYNC_BYTE_VALUE     == byte          ) ||
+        ( ( CRSF_ADDR_BROADCAST    == byte     ) &&
+          ( CRSF_SYNC_NO_BROADCAST != syncMode )    ) ||
+        ( deviceAddress            == byte          )    )
+    {
+        sync = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        sync = CRSF_FLAG_INACTIVE;
+    }
+
+    return ( sync );
 }
 
 
@@ -560,20 +616,20 @@ bool Crsf::TransportLayer::Is_SyncByte( uint8_t byte ) const
  *
  * \param frame [out]: Frame description
  */
-void Crsf::TransportLayer::Fill_FrameDescription( crsf_Frame_t &frame ) const
+void Crsf::TransportLayer::Fill_FrameDescription( crsf_Frame_t &frame )
 {
     const crsf_MsgLength_t bodyLen = frameBuffer[ lengthPos ] - CRSF_FRAME_LENGTH_MIN;
 
     frame.SyncByte   = frameBuffer[ 0u ];
-    frame.Type       = frameBuffer[ typePos ];
+    frame.Type       = static_cast<crsf_FrameType_t>( frameBuffer[ typePos ] );
     frame.HeaderType = Crsf_Get_HeaderType( frame.Type );
     frame.Raw        = frameBuffer;
     frame.RawLen     = frameLength;
 
     if( CRSF_HEADER_EXTENDED == frame.HeaderType )
     {
-        frame.DestAddr   = frameBuffer[ destAddrPos ];
-        frame.OrigAddr   = frameBuffer[ origAddrPos ];
+        frame.DestAddr   = static_cast<crsf_DeviceAddr_t>( frameBuffer[ destAddrPos ] );
+        frame.OrigAddr   = static_cast<crsf_DeviceAddr_t>( frameBuffer[ origAddrPos ] );
         frame.Payload    = &frameBuffer[ origAddrPos + 1u ];
         frame.PayloadLen = bodyLen - CRSF_FRAME_EXT_HEADER_LEN;
     }
@@ -621,25 +677,33 @@ void Crsf::TransportLayer::Commit_TxFrame( void )
 /** \brief Finishes transmitted frame and starts transmission of the next one */
 void Crsf::TransportLayer::Process_Transmission( void )
 {
-    if( ( true             == txActive                                 ) &&
-        ( CRSF_TX_FINISHED == physicalLayer.Get_Transmission_Status() )    )
+    if( CRSF_FLAG_ACTIVE == txActive )
     {
-        txActive = false;
-        txHead   = ( txHead + 1u ) % txQueueLen;
-        txCount--;
+        const crsf_TxStatus_t txStatus = physicalLayer.Get_Transmission_Status();
 
-        statsCounter.FramesSentCnt++;
+        if( CRSF_TX_FINISHED == txStatus )
+        {
+            txActive = CRSF_FLAG_INACTIVE;
+            txHead   = ( txHead + 1u ) % txQueueLen;
+            txCount--;
+
+            statsCounter.FramesSentCnt++;
+        }
+        else
+        {
+            /* Transmission is still active */
+        }
     }
     else
     {
-        /* Transmission is still active or not started */
+        /* Transmission not started */
     }
 
-    if( ( false          == txActive    ) &&
-        ( 0u             <  txCount     ) &&
-        ( CRSF_TL_ACTIVE == moduleState )    )
+    if( ( CRSF_FLAG_INACTIVE == txActive    ) &&
+        ( 0u                 <  txCount     ) &&
+        ( CRSF_TL_ACTIVE     == moduleState )    )
     {
-        txActive = true;
+        txActive = CRSF_FLAG_ACTIVE;
 
         physicalLayer.Set_Transmission_Start( txQueue[ txHead ].Data, txQueue[ txHead ].Length );
     }

@@ -1,12 +1,14 @@
 /**
  * \author Mr.Nobody
  * \file Crsf_App.cpp
- * \ingroup Crsf
+ * \ingroup Crsf_App
  * \brief CRSF application layer core - dispatching of received frames.
  */
 
 /* ============================= INCLUDES =================================== */
 #include "Crsf_App.hpp"                     /* Self include                   */
+#include "Crsf_App_Port.hpp"                /* Own port file include          */
+#include "Crsf_App_Types.h"                 /* Module types definitions       */
 /* ============================= TYPEDEFS =================================== */
 
 /* ======================= FORWARD DECLARATIONS ============================= */
@@ -30,11 +32,19 @@
  */
 Crsf::AppLayer::AppCore::AppCore( TransportLayer &transportLayerObj,
                                   FrameHandler * const frameHandlers[],
-                                  uint8_t handlersCount ) :
+                                  crsf_HandlerCount_t handlersCount ) :
     transportLayer( transportLayerObj ),
     handlers( frameHandlers ),
-    handlersCnt( ( nullptr != frameHandlers ) ? handlersCount : 0u )
+    handlersCnt( 0u )
 {
+    if( nullptr != frameHandlers )
+    {
+        handlersCnt = handlersCount;
+    }
+    else
+    {
+        handlersCnt = 0u;
+    }
 }
 
 
@@ -48,20 +58,30 @@ Crsf::AppLayer::AppCore::AppCore( TransportLayer &transportLayerObj,
  */
 void Crsf::AppLayer::AppCore::Task( crsf_Time_t taskTime )
 {
-    crsf_Frame_t frame       = {};
-    uint8_t      framesCount = 0u;
+    crsf_Frame_t     frame   = {};
+    crsf_FlagState_t reading = CRSF_FLAG_ACTIVE;
 
     transportLayer.Task( taskTime );
 
-    for( ; ( framesPerTaskMax > framesCount                   ) &&
-           ( CRSF_REQUEST_OK  == transportLayer.Get_Frame( frame ) ); )
+    for( crsf_FrameCount_t framesCount = 0u;
+         ( framesPerTaskMax > framesCount ) &&
+         ( CRSF_FLAG_ACTIVE == reading    );
+         framesCount++ )
     {
-        Dispatch_Frame( frame );
+        const crsf_RequestState_t frameState = transportLayer.Get_Frame( frame );
 
-        framesCount++;
+        if( CRSF_REQUEST_OK == frameState )
+        {
+            Dispatch_Frame( frame );
+        }
+        else
+        {
+            /* No other complete frame received */
+            reading = CRSF_FLAG_INACTIVE;
+        }
     }
 
-    for( uint8_t handlerIndex = 0u; handlersCnt > handlerIndex; handlerIndex++ )
+    for( crsf_HandlerIndex_t handlerIndex = 0u; handlersCnt > handlerIndex; handlerIndex++ )
     {
         if( nullptr != handlers[ handlerIndex ] )
         {
@@ -77,17 +97,22 @@ void Crsf::AppLayer::AppCore::Task( crsf_Time_t taskTime )
 
 /** \brief Sends frame with short header (see \ref Crsf::TransportLayer::Send_Frame) */
 crsf_RequestState_t Crsf::AppLayer::AppCore::Send_Frame( crsf_FrameType_t frameType,
-                                                          const uint8_t * const payload, crsf_MsgLength_t payloadLen )
+                                                          crsf_RawByte_t * const payload,
+                                                          crsf_MsgLength_t payloadLen )
 {
     return ( transportLayer.Send_Frame( frameType, payload, payloadLen ) );
 }
 
 
 /** \brief Sends frame with extended header, origin is own address (see \ref Crsf::TransportLayer::Send_ExtFrame) */
-crsf_RequestState_t Crsf::AppLayer::AppCore::Send_ExtFrame( crsf_FrameType_t frameType, crsf_DeviceAddr_t destAddr,
-                                                             const uint8_t * const payload, crsf_MsgLength_t payloadLen )
+crsf_RequestState_t Crsf::AppLayer::AppCore::Send_ExtFrame( crsf_FrameType_t frameType,
+                                                             crsf_DeviceAddr_t destAddr,
+                                                             crsf_RawByte_t * const payload,
+                                                             crsf_MsgLength_t payloadLen )
 {
-    return ( transportLayer.Send_ExtFrame( frameType, destAddr, transportLayer.Get_DeviceAddr(), payload, payloadLen ) );
+    const crsf_DeviceAddr_t origAddr = transportLayer.Get_DeviceAddr();
+
+    return ( transportLayer.Send_ExtFrame( frameType, destAddr, origAddr, payload, payloadLen ) );
 }
 
 
@@ -144,7 +169,7 @@ void Crsf::AppLayer::AppCore::Set_FrameObserver( FrameObserver *observer )
  *
  * \param frame [in]: Received frame
  */
-void Crsf::AppLayer::AppCore::Dispatch_Frame( const crsf_Frame_t &frame )
+void Crsf::AppLayer::AppCore::Dispatch_Frame( crsf_Frame_t &frame )
 {
     if( nullptr != frameCallback )
     {
@@ -164,24 +189,42 @@ void Crsf::AppLayer::AppCore::Dispatch_Frame( const crsf_Frame_t &frame )
         /* Observer not assigned */
     }
 
-    const bool addressed = ( CRSF_HEADER_SHORT                == frame.HeaderType ) ||
-                           ( CRSF_ADDR_BROADCAST              == frame.DestAddr   ) ||
-                           ( transportLayer.Get_DeviceAddr() == frame.DestAddr   );
+    crsf_FlagState_t        addressed = CRSF_FLAG_INACTIVE;
+    const crsf_DeviceAddr_t ownAddr   = transportLayer.Get_DeviceAddr();
 
-    if( true == addressed )
+    if( ( CRSF_HEADER_SHORT   == frame.HeaderType ) ||
+        ( CRSF_ADDR_BROADCAST == frame.DestAddr   ) ||
+        ( ownAddr             == frame.DestAddr   )    )
     {
-        for( uint8_t handlerIndex = 0u; handlersCnt > handlerIndex; handlerIndex++ )
+        addressed = CRSF_FLAG_ACTIVE;
+    }
+    else
+    {
+        addressed = CRSF_FLAG_INACTIVE;
+    }
+
+    if( CRSF_FLAG_ACTIVE == addressed )
+    {
+        for( crsf_HandlerIndex_t handlerIndex = 0u; handlersCnt > handlerIndex; handlerIndex++ )
         {
             FrameHandler * const handler = handlers[ handlerIndex ];
 
-            if( ( nullptr                  != handler                                    ) &&
-                ( CRSF_FRAMETYPE_SUPPORTED == handler->Get_FrameTypeStatus( frame.Type ) )    )
+            if( nullptr != handler )
             {
-                handler->Process_Frame( frame, *this );
+                const crsf_FrameTypeStatus_t typeStatus = handler->Get_FrameTypeStatus( frame.Type );
+
+                if( CRSF_FRAMETYPE_SUPPORTED == typeStatus )
+                {
+                    handler->Process_Frame( frame, *this );
+                }
+                else
+                {
+                    /* Handler does not process this frame type */
+                }
             }
             else
             {
-                /* Handler does not process this frame type */
+                /* Handler not assigned */
             }
         }
     }

@@ -1,13 +1,14 @@
 /**
  * \author Mr.Nobody
  * \file Crsf_Crc.cpp
- * \ingroup Crsf
+ * \ingroup Crsf_Crc
  * \brief CRSF CRC-8 calculation functionality.
  */
 
 /* ============================= INCLUDES =================================== */
 #include "Crsf_Crc.hpp"                     /* Self include                   */
-#include "Crsf_Types.h"                     /* Module C types definition      */
+#include "Crsf_Crc_Port.hpp"                /* Own port file include          */
+#include "Crsf_Crc_Types.h"                 /* Module types definitions       */
 /* ============================= TYPEDEFS =================================== */
 
 /* ======================= FORWARD DECLARATIONS ============================= */
@@ -36,7 +37,7 @@ constexpr Crsf::Crc8 Crsf::Crc8::commandCrc( Crsf::Crc8::commandPolynomial );
  *
  * \return CRC value. Initial value (0) is returned in case of null pointer.
  */
-uint8_t Crsf::Crc8::Get_Crc( const uint8_t * const buff, crsf_MsgLength_t buffLength ) const
+crsf_Crc8_t Crsf::Crc8::Get_Crc( crsf_RawByte_t * const buff, crsf_MsgLength_t buffLength ) const
 {
     return ( Update_Crc( crcInitialValue, buff, buffLength ) );
 }
@@ -51,9 +52,11 @@ uint8_t Crsf::Crc8::Get_Crc( const uint8_t * const buff, crsf_MsgLength_t buffLe
  *
  * \return Updated CRC value. Input CRC is returned in case of null pointer.
  */
-uint8_t Crsf::Crc8::Update_Crc( uint8_t crc, const uint8_t * const buff, crsf_MsgLength_t buffLength ) const
+crsf_Crc8_t Crsf::Crc8::Update_Crc( crsf_Crc8_t crc,
+                                    crsf_RawByte_t * const buff,
+                                    crsf_MsgLength_t buffLength ) const
 {
-    uint8_t crcRegister = crc;
+    crsf_Crc8_t crcRegister = crc;
 
     if( nullptr != buff )
     {
@@ -78,7 +81,7 @@ uint8_t Crsf::Crc8::Update_Crc( uint8_t crc, const uint8_t * const buff, crsf_Ms
  *
  * \return Table item
  */
-uint8_t Crsf::Crc8::Get_TableItem( uint8_t index ) const
+crsf_Crc8_t Crsf::Crc8::Get_TableItem( crsf_Crc8_t index ) const
 {
     return ( table[ index ] );
 }

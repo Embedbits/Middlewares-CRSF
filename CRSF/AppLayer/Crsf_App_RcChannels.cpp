@@ -1,13 +1,15 @@
 /**
  * \author Mr.Nobody
  * \file Crsf_App_RcChannels.cpp
- * \ingroup Crsf
+ * \ingroup Crsf_App_RcChannels
  * \brief CRSF 0x16 RC channels packed - receiver with failsafe detection.
  */
 
 /* ============================= INCLUDES =================================== */
 #include "Crsf_App_RcChannels.hpp"          /* Self include                   */
-#include "Crsf_App_Codec.hpp"               /* Payload decoding               */
+#include "Crsf_App_RcChannels_Port.hpp"     /* Own port file include          */
+#include "Crsf_App_RcChannels_Types.h"      /* Module types definitions       */
+#include "Crsf_App_Codec_Port.hpp"          /* Payload decoding               */
 /* ============================= TYPEDEFS =================================== */
 
 /* ======================= FORWARD DECLARATIONS ============================= */
@@ -31,7 +33,7 @@
 Crsf::AppLayer::RcChannels::RcChannels( crsf_Time_t failsafeTimeoutMs ) :
     failsafeTimeout( failsafeTimeoutMs )
 {
-    for( uint8_t channelIndex = 0u; CRSF_RC_CHANNELS_CNT > channelIndex; channelIndex++ )
+    for( crsf_ChannelIndex_t channelIndex = 0u; CRSF_RC_CHANNELS_CNT > channelIndex; channelIndex++ )
     {
         channels.Channels[ channelIndex ] = CRSF_RC_CHANNEL_VALUE_CENTER;
     }
@@ -41,7 +43,18 @@ Crsf::AppLayer::RcChannels::RcChannels( crsf_Time_t failsafeTimeoutMs ) :
 /** \brief Handler processes only \ref CRSF_FRAMETYPE_RC_CHANNELS_PACKED */
 crsf_FrameTypeStatus_t Crsf::AppLayer::RcChannels::Get_FrameTypeStatus( crsf_FrameType_t frameType ) const
 {
-    return ( ( CRSF_FRAMETYPE_RC_CHANNELS_PACKED == frameType ) ? CRSF_FRAMETYPE_SUPPORTED : CRSF_FRAMETYPE_NOT_SUPPORTED );
+    crsf_FrameTypeStatus_t status = CRSF_FRAMETYPE_NOT_SUPPORTED;
+
+    if( CRSF_FRAMETYPE_RC_CHANNELS_PACKED == frameType )
+    {
+        status = CRSF_FRAMETYPE_SUPPORTED;
+    }
+    else
+    {
+        status = CRSF_FRAMETYPE_NOT_SUPPORTED;
+    }
+
+    return ( status );
 }
 
 
@@ -51,13 +64,14 @@ crsf_FrameTypeStatus_t Crsf::AppLayer::RcChannels::Get_FrameTypeStatus( crsf_Fra
  * \param frame  [in]: Received frame
  * \param sender [in]: Not used
  */
-void Crsf::AppLayer::RcChannels::Process_Frame( const crsf_Frame_t &frame, FrameSender &sender )
+void Crsf::AppLayer::RcChannels::Process_Frame( crsf_Frame_t &frame, FrameSender &sender )
 {
     (void)sender;
 
-    crsf_RcChannels_t newChannels = {};
+    crsf_RcChannels_t         newChannels = {};
+    const crsf_RequestState_t decodeState = Codec::Decode_RcChannels( frame.Payload, frame.PayloadLen, newChannels );
 
-    if( CRSF_REQUEST_OK == Codec::Decode_RcChannels( frame.Payload, frame.PayloadLen, newChannels ) )
+    if( CRSF_REQUEST_OK == decodeState )
     {
         channels       = newChannels;
         timeSinceFrame = 0u;
@@ -157,9 +171,20 @@ const crsf_RcChannels_t &Crsf::AppLayer::RcChannels::Get_Channels( void ) const
  *
  * \return Raw value, center value for invalid index
  */
-uint16_t Crsf::AppLayer::RcChannels::Get_Channel( uint8_t channelIndex ) const
+crsf_RcChannelValue_t Crsf::AppLayer::RcChannels::Get_Channel( crsf_ChannelIndex_t channelIndex ) const
 {
-    return ( ( CRSF_RC_CHANNELS_CNT > channelIndex ) ? channels.Channels[ channelIndex ] : CRSF_RC_CHANNEL_VALUE_CENTER );
+    crsf_RcChannelValue_t channel = CRSF_RC_CHANNEL_VALUE_CENTER;
+
+    if( CRSF_RC_CHANNELS_CNT > channelIndex )
+    {
+        channel = channels.Channels[ channelIndex ];
+    }
+    else
+    {
+        channel = CRSF_RC_CHANNEL_VALUE_CENTER;
+    }
+
+    return ( channel );
 }
 
 
@@ -170,7 +195,7 @@ uint16_t Crsf::AppLayer::RcChannels::Get_Channel( uint8_t channelIndex ) const
  *
  * \return Pulse width in us, 1500 us for invalid index
  */
-int32_t Crsf::AppLayer::RcChannels::Get_ChannelUs( uint8_t channelIndex ) const
+crsf_PulseUs_t Crsf::AppLayer::RcChannels::Get_ChannelUs( crsf_ChannelIndex_t channelIndex ) const
 {
     return ( Codec::Get_ChannelUs( Get_Channel( channelIndex ) ) );
 }

@@ -54,7 +54,7 @@ const uint8_t UtCrsf::SpecCommandCrcTable[ 256 ] =
 
 /* ======================== EXPORTED FUNCTIONS ============================== */
 
-uint8_t UtCrsf::SpecCrc8( const uint8_t *data, uint16_t len )
+uint8_t UtCrsf::SpecCrc8( uint8_t * const data, uint16_t len )
 {
     uint8_t crc = 0u;
 
@@ -67,7 +67,7 @@ uint8_t UtCrsf::SpecCrc8( const uint8_t *data, uint16_t len )
 }
 
 
-uint8_t UtCrsf::SpecCommandCrc8( const uint8_t *data, uint16_t len )
+uint8_t UtCrsf::SpecCommandCrc8( uint8_t * const data, uint16_t len )
 {
     uint8_t crc = 0u;
 
@@ -80,7 +80,7 @@ uint8_t UtCrsf::SpecCommandCrc8( const uint8_t *data, uint16_t len )
 }
 
 
-void UtCrsf::FakePhy::Set_Transmission_Start( const uint8_t *msgBuffer, crsf_MsgLength_t msgLen )
+void UtCrsf::FakePhy::Set_Transmission_Start( crsf_RawByte_t * const msgBuffer, crsf_MsgLength_t msgLen )
 {
     txStartCnt++;
 
@@ -95,7 +95,15 @@ void UtCrsf::FakePhy::Set_Transmission_Start( const uint8_t *msgBuffer, crsf_Msg
         txFramesCnt++;
     }
 
-    txStatus = txAutoFinish ? CRSF_TX_FINISHED : CRSF_TX_ACTIVE;
+    txStatus = CRSF_TX_ACTIVE;
+    if( CRSF_FLAG_ACTIVE == txAutoFinish )
+    {
+        txStatus = CRSF_TX_FINISHED;
+    }
+    else
+    {
+        txStatus = CRSF_TX_ACTIVE;
+    }
 }
 
 
@@ -105,7 +113,7 @@ crsf_TxStatus_t UtCrsf::FakePhy::Get_Transmission_Status( void )
 }
 
 
-crsf_MsgLength_t UtCrsf::FakePhy::Get_RxData( uint8_t *buffer, crsf_MsgLength_t maxLen )
+crsf_MsgLength_t UtCrsf::FakePhy::Get_RxData( crsf_RawByte_t * const buffer, crsf_MsgLength_t maxLen )
 {
     crsf_MsgLength_t count = 0u;
 
@@ -136,7 +144,7 @@ void UtCrsf::FakePhy::PhyInit( void )
 }
 
 
-void UtCrsf::FakePhy::Inject( const uint8_t *data, uint16_t len )
+void UtCrsf::FakePhy::Inject( uint8_t * const data, uint16_t len )
 {
     for( uint16_t i = 0u; ( i < len ) && ( rxWritePos < rxStreamSize ); i++ )
     {
@@ -146,7 +154,7 @@ void UtCrsf::FakePhy::Inject( const uint8_t *data, uint16_t len )
 }
 
 
-void UtCrsf::FakePhy::Inject_Frame( uint8_t type, const uint8_t *payload, uint8_t payloadLen, uint8_t syncByte )
+void UtCrsf::FakePhy::Inject_Frame( uint8_t type, uint8_t * const payload, uint8_t payloadLen, uint8_t syncByte )
 {
     uint8_t frame[ 256 ] = { 0u };
 
@@ -165,7 +173,7 @@ void UtCrsf::FakePhy::Inject_Frame( uint8_t type, const uint8_t *payload, uint8_
 }
 
 
-void UtCrsf::FakePhy::Inject_ExtFrame( uint8_t type, uint8_t dest, uint8_t orig, const uint8_t *payload, uint8_t payloadLen,
+void UtCrsf::FakePhy::Inject_ExtFrame( uint8_t type, uint8_t dest, uint8_t orig, uint8_t * const payload, uint8_t payloadLen,
                                        uint8_t syncByte )
 {
     uint8_t body[ 256 ] = { 0u };

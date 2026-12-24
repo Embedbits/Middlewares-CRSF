@@ -35,17 +35,26 @@ set( CrsfCore_SourceFiles
 # List of public header files provided by the current library
 set( CrsfCore_PublicHeaders 
     AppLayer/Crsf_Types.h
-    AppLayer/Crsf_App_Types.hpp
-    AppLayer/Crsf_App.hpp
-    AppLayer/Crsf_App_Codec.hpp
-    AppLayer/Crsf_App_RcChannels.hpp
-    AppLayer/Crsf_App_Telemetry.hpp
-    AppLayer/Crsf_App_Params.hpp
-    AppLayer/Crsf_App_Commands.hpp
-    AppLayer/Crsf_App_Bridge.hpp
-    PhysicalLayer/Crsf_Phy.hpp
-    TransportLayer/Crsf_Crc.hpp
-    TransportLayer/Crsf_TL.hpp
+    AppLayer/Crsf_App_Port.hpp
+    AppLayer/Crsf_App_Types.h
+    AppLayer/Crsf_App_Codec_Port.hpp
+    AppLayer/Crsf_App_Codec_Types.h
+    AppLayer/Crsf_App_RcChannels_Port.hpp
+    AppLayer/Crsf_App_RcChannels_Types.h
+    AppLayer/Crsf_App_Telemetry_Port.hpp
+    AppLayer/Crsf_App_Telemetry_Types.h
+    AppLayer/Crsf_App_Params_Port.hpp
+    AppLayer/Crsf_App_Params_Types.h
+    AppLayer/Crsf_App_Commands_Port.hpp
+    AppLayer/Crsf_App_Commands_Types.h
+    AppLayer/Crsf_App_Bridge_Port.hpp
+    AppLayer/Crsf_App_Bridge_Types.h
+    PhysicalLayer/Crsf_Phy_Port.hpp
+    PhysicalLayer/Crsf_Phy_Types.h
+    TransportLayer/Crsf_Crc_Port.hpp
+    TransportLayer/Crsf_Crc_Types.h
+    TransportLayer/Crsf_TL_Port.hpp
+    TransportLayer/Crsf_TL_Types.h
 )
 
 
