@@ -328,4 +328,8 @@ ctest --preset nucleo-h503rb-unittest -L Crsf
 
 ## License
 
-This project is licensed under the MIT License.
+This project is licensed under the **Creative Commons Attribution–NonCommercial 4.0 International (CC BY-NC 4.0)**.
+
+You are free to use, modify, and share this work for **non-commercial purposes**, provided appropriate credit is given.
+
+See [LICENSE.md](LICENSE.md) for full terms or visit [creativecommons.org/licenses/by-nc/4.0](https://creativecommons.org/licenses/by-nc/4.0/).
