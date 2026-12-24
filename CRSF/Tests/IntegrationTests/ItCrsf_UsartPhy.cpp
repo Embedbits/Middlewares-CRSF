@@ -115,7 +115,8 @@ crsf_MsgLength_t ItCrsf::UsartPhy::Get_RxData( uint8_t *buffer, crsf_MsgLength_t
     {
         writeIdx %= rxBufferSize;
 
-        while( ( writeIdx != rxReadIdx ) && ( maxLen > readCnt ) )
+        for( ; ( writeIdx != rxReadIdx ) &&
+               ( maxLen   >  readCnt   ); )
         {
             buffer[ readCnt ] = rxBuffer[ rxReadIdx ];
             readCnt++;

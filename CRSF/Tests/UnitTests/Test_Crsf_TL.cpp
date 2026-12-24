@@ -512,6 +512,32 @@ void Ut_TL_GetFrame_SyncAnyMode( void )
 }
 
 
+/** CRSF_SYNC_NO_BROADCAST: zero bytes do not start a frame, the valid frame behind them is found at once (bug AB#2283) */
+void Ut_TL_GetFrame_SyncNoBroadcastMode( void )
+{
+    const uint8_t vario[] = { 0x01, 0x02 };
+    const uint8_t zeros[] = { 0x00, 0x30, 0x00, 0x00 };   /* broadcast address with length 48 in standard mode */
+    crsf_Frame_t  frame   = {};
+
+    tl->Set_SyncMode( CRSF_SYNC_NO_BROADCAST );
+
+    TEST_ASSERT_EQUAL( CRSF_SYNC_NO_BROADCAST, tl->Get_SyncMode() );
+
+    phy->Inject( zeros, sizeof( zeros ) );
+    phy->Inject_Frame( CRSF_FRAMETYPE_VARIO, vario, sizeof( vario ) );
+
+    /* Zeros are discarded without waiting for the stall timeout */
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_OK, tl->Get_Frame( frame ) );
+    TEST_ASSERT_EQUAL_HEX8( CRSF_SYNC_BYTE, frame.SyncByte );
+    TEST_ASSERT_EQUAL_HEX8_ARRAY( vario, frame.Payload, sizeof( vario ) );
+
+    /* Frame with the broadcast address as sync byte is not accepted */
+    phy->Inject_Frame( CRSF_FRAMETYPE_VARIO, vario, sizeof( vario ), CRSF_ADDR_BROADCAST );
+
+    TEST_ASSERT_EQUAL( CRSF_REQUEST_ERROR, tl->Get_Frame( frame ) );
+}
+
+
 /** Incomplete frame followed by silence is resynchronized after stall timeout */
 void Ut_TL_GetFrame_StalledFrameResynchronized( void )
 {

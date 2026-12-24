@@ -1,4 +1,9 @@
 /**
+ * \defgroup Crsf Crsf
+ * \brief Crsf module
+ */
+
+/**
  * \author Mr.Nobody
  * \file Crsf_Types.h
  * \ingroup Crsf
@@ -240,7 +245,7 @@ typedef struct
 {
     int32_t  Latitude;    /**< Degree / 10 000 000                 */
     int32_t  Longitude;   /**< Degree / 10 000 000                 */
-    uint16_t GroundSpeed; /**< km/h / 100 (per specification)      */
+    uint16_t GroundSpeed; /**< km/h / 10 (unit 0.1 km/h)           */
     uint16_t Heading;     /**< Degree / 100                        */
     uint16_t Altitude;    /**< Meter, offset 1000 m                */
     uint8_t  Satellites;  /**< Count of satellites in view         */

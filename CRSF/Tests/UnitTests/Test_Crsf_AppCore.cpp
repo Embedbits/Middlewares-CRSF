@@ -310,11 +310,11 @@ void Ut_RcChannels_FailsafeTimeout( void )
 
     rc.Set_LinkStateCallback( LinkStateCallback );
 
-    /* Frame processed in the first task, its handler task counts 1 ms */
+    /* Frame processed in the first task, the time of that run is not counted */
     InjectChannels( stack.phy, 500u );
     stack.Run();
 
-    stack.Run( 8u );
+    stack.Run( 9u );
     TEST_ASSERT_EQUAL( CRSF_LINK_ACTIVE, rc.Get_LinkState() );
 
     stack.Run();
@@ -329,6 +329,35 @@ void Ut_RcChannels_FailsafeTimeout( void )
 
     TEST_ASSERT_EQUAL( CRSF_LINK_ACTIVE, rc.Get_LinkState() );
     TEST_ASSERT_EQUAL_UINT32( 3u, linkStateCbCnt );
+}
+
+
+/** Frame processed in a task delayed longer than the failsafe timeout keeps the link active (bug AB#2280) */
+void Ut_RcChannels_FrameAfterDelayedTask_LinkActive( void )
+{
+    Crsf::AppLayer::RcChannels  rc( 10u );
+    Crsf::FrameHandler * const  handlers[] = { &rc };
+    UtCrsf::Stack               stack( handlers, 1u );
+
+    rc.Set_LinkStateCallback( LinkStateCallback );
+
+    InjectChannels( stack.phy, 500u );
+    stack.Run();
+    TEST_ASSERT_EQUAL( CRSF_LINK_ACTIVE, rc.Get_LinkState() );
+
+    /* Task delayed by 50 ms (timeout 10 ms), the next frame is waiting in the receiver */
+    InjectChannels( stack.phy, 600u );
+    stack.Run( 1u, 50u );
+
+    TEST_ASSERT_EQUAL( CRSF_LINK_ACTIVE, rc.Get_LinkState() );
+    TEST_ASSERT_EQUAL_UINT16( 600u, rc.Get_Channel( 0u ) );
+    TEST_ASSERT_EQUAL_UINT32( 1u, linkStateCbCnt );
+
+    /* No frame within the next 10 ms - link lost */
+    stack.Run( 9u );
+    TEST_ASSERT_EQUAL( CRSF_LINK_ACTIVE, rc.Get_LinkState() );
+    stack.Run();
+    TEST_ASSERT_EQUAL( CRSF_LINK_LOST, rc.Get_LinkState() );
 }
 
 

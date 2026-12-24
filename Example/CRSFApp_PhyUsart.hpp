@@ -1,12 +1,12 @@
 /**
  * \author Mr.Nobody
- * \file Crsf_Phy_Usart.hpp
- * \ingroup Crsf
+ * \file CRSFApp_PhyUsart.hpp
+ * \ingroup CRSFApp
  * \brief Example CRSF USART Physical Layer (PL) header file.
  */
 
-#ifndef CRSF_USART_PL_HPP
-#define CRSF_USART_PL_HPP
+#ifndef CRSFAPP_CRSFAPP_PHYUSART_HPP
+#define CRSFAPP_CRSFAPP_PHYUSART_HPP
 /* ============================= INCLUDES =================================== */
 #include "Crsf_Phy.hpp"                     /* Physical layer interface       */
 #include "Crsf_Types.h"                     /* Module C types definition      */
@@ -40,4 +40,4 @@ namespace Crsf
     };
 } /* namespace Crsf */
 
-#endif /* CRSF_USART_PL_HPP */
+#endif /* CRSFAPP_CRSFAPP_PHYUSART_HPP */

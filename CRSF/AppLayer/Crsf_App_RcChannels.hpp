@@ -72,6 +72,9 @@ namespace AppLayer
         /** Count of received valid RC channels frames */
         crsf_Counter_t framesCnt = 0u;
 
+        /** Count of received frames at the last \ref Task (a frame processed in the run before the task) */
+        crsf_Counter_t framesCntAtTask = 0u;
+
         /** Application callback of new channels (optional) */
         crsf_RcChannelsCallback_t *channelsCallback = nullptr;
 

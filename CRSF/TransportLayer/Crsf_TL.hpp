@@ -10,7 +10,8 @@
  * - Frame starts by sync byte. Accepted sync bytes are serial sync byte
  *   \ref CRSF_SYNC_BYTE, broadcast address \ref CRSF_ADDR_BROADCAST and own
  *   device address (\ref Crsf::TransportLayer::Set_DeviceAddr), or any byte
- *   in \ref CRSF_SYNC_ANY mode (transparent bridge).
+ *   in \ref CRSF_SYNC_ANY mode (transparent bridge). \ref CRSF_SYNC_NO_BROADCAST
+ *   leaves out the broadcast address (receiver port).
  * - Frame length field out of range 2 - 62 or invalid CRC drops only the
  *   first byte and the search for sync byte continues with the next one, so
  *   valid frame following a damaged one is not lost.
@@ -32,11 +33,12 @@ typedef enum
 }   crsf_TransportLayerState_t;
 
 
-/** rief Accepted sync bytes of received frames */
+/** \brief Accepted sync bytes of received frames */
 typedef enum
 {
-    CRSF_SYNC_STANDARD = 0u, /**< Serial sync byte, broadcast address and own device address     */
-    CRSF_SYNC_ANY            /**< Any byte (transparent bridge) - frame is checked by length and CRC */
+    CRSF_SYNC_STANDARD = 0u, /**< Serial sync byte, broadcast address and own device address         */
+    CRSF_SYNC_ANY,           /**< Any byte (transparent bridge) - frame is checked by length and CRC */
+    CRSF_SYNC_NO_BROADCAST   /**< Serial sync byte and own device address (receiver port)            */
 }   crsf_SyncMode_t;
 
 /* ========================= SYMBOLIC CONSTANTS ============================= */

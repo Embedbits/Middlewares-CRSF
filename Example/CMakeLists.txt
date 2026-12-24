@@ -5,54 +5,54 @@
 
 #======================== Library configuration ===============================#
 # Publicly included directories to provide headers include
-set( Crsf_PublicIncludeDirs
+set( CRSFApp_PublicIncludeDirs
     
 )
 
 
 # Privately included directories to provide headers include
-set( Crsf_PrivateIncludeDirs
+set( CRSFApp_PrivateIncludeDirs
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 
 # Source files list for current library generation
-set( Crsf_SourceFiles
-    Crsf_Example.cpp
-    Crsf_Phy_Usart.cpp
+set( CRSFApp_SourceFiles
+    CRSFApp.cpp
+    CRSFApp_PhyUsart.cpp
 )
 
 
 # List of public header files provided by the current library
-set( Crsf_PublicHeaders 
-    Crsf_Example.h
-    Crsf_Hal.h
+set( CRSFApp_PublicHeaders 
+    CRSFApp_Port.h
+    CRSFApp_Hal.h
 )
 
 
 # List of dependent libraries that are publicly used by the current library
-set( Crsf_PublicDependentLibs
+set( CRSFApp_PublicDependentLibs
     CrsfCore_Lib
 )
 
 
 # List of dependent libraries that are privately used by the current library
-set( Crsf_PrivateDependentLibs
+set( CRSFApp_PrivateDependentLibs
     
 )
 
 
 #========================== Library generation ================================#
 # Create library
-add_library(Crsf_Lib STATIC ${Crsf_SourceFiles})
+add_library(CRSFApp_Lib STATIC ${CRSFApp_SourceFiles})
 
 
 # Include necessary libraries to the target
-target_link_libraries( Crsf_Lib
+target_link_libraries( CRSFApp_Lib
     PUBLIC 
-        ${Crsf_PublicDependentLibs} 
+        ${CRSFApp_PublicDependentLibs} 
     PRIVATE 
-        ${Crsf_PrivateDependentLibs}
+        ${CRSFApp_PrivateDependentLibs}
 )
 
 
@@ -63,7 +63,7 @@ set(PUBLIC_HEADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/PublicHeaders)
 file(MAKE_DIRECTORY ${PUBLIC_HEADERS_DIR})
 
 # Process all public headers
-foreach(PublicHeader IN LISTS Crsf_PublicHeaders)
+foreach(PublicHeader IN LISTS CRSFApp_PublicHeaders)
     
     # Copy (or configure) only the public header there
     configure_file(
@@ -76,18 +76,18 @@ endforeach()
 
 
 # Set include directories for the created target
-target_include_directories( Crsf_Lib
+target_include_directories( CRSFApp_Lib
     PUBLIC
         $<BUILD_INTERFACE:${PUBLIC_HEADERS_DIR}>
         $<INSTALL_INTERFACE:include>
-        ${Crsf_PublicIncludeDirs}
+        ${CRSFApp_PublicIncludeDirs}
     PRIVATE
-        ${Crsf_PrivateIncludeDirs}
+        ${CRSFApp_PrivateIncludeDirs}
 )
 
 
 # Print status message
-message(STATUS "Crsf_Lib library created")
+message(STATUS "CRSFApp_Lib library created")
 
 #========================= Documentation configuration ========================#
 if(DOXYGEN_AVAILABLE STREQUAL "ON")

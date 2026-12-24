@@ -84,6 +84,12 @@ void Crsf::AppLayer::RcChannels::Process_Frame( const crsf_Frame_t &frame, Frame
 /**
  * \brief Checks failsafe timeout
  *
+ * The application core processes the received frames before the tasks of the
+ * handlers. The time of a run in which a frame was processed is not counted -
+ * the frame arrived within it, so a task delayed longer than the failsafe
+ * timeout does not report a lost link right after a valid frame (a lost link
+ * is detected at most one task period later).
+ *
  * \param taskTime [in]: Period of task calling in ms [0.001s]
  * \param sender   [in]: Not used
  */
@@ -91,7 +97,12 @@ void Crsf::AppLayer::RcChannels::Task( crsf_Time_t taskTime, FrameSender &sender
 {
     (void)sender;
 
-    if( CRSF_LINK_ACTIVE == linkState )
+    if( framesCntAtTask != framesCnt )
+    {
+        /* Frame processed in this run - its time is not counted */
+        framesCntAtTask = framesCnt;
+    }
+    else if( CRSF_LINK_ACTIVE == linkState )
     {
         timeSinceFrame += taskTime;
 

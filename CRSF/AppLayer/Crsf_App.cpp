@@ -53,8 +53,8 @@ void Crsf::AppLayer::AppCore::Task( crsf_Time_t taskTime )
 
     transportLayer.Task( taskTime );
 
-    while( ( framesPerTaskMax > framesCount                   ) &&
-           ( CRSF_REQUEST_OK  == transportLayer.Get_Frame( frame ) ) )
+    for( ; ( framesPerTaskMax > framesCount                   ) &&
+           ( CRSF_REQUEST_OK  == transportLayer.Get_Frame( frame ) ); )
     {
         Dispatch_Frame( frame );
 

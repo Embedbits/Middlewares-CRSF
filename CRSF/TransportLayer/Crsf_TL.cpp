@@ -95,7 +95,7 @@ crsf_RequestState_t Crsf::TransportLayer::Get_Frame( crsf_Frame_t &frame )
     crsf_RequestState_t retState  = CRSF_REQUEST_ERROR;
     bool                searching = ( CRSF_TL_ACTIVE == moduleState );
 
-    while( true == searching )
+    for( ; true == searching; )
     {
         const parseResult_t parseResult = Parse_Frame();
 
@@ -359,6 +359,13 @@ crsf_DeviceAddr_t Crsf::TransportLayer::Get_TxSyncByte( void ) const
  * sync byte (eg. 0xEE from remote control to TX module) are accepted, frame
  * start is found only by valid length and CRC.
  *
+ * \ref CRSF_SYNC_NO_BROADCAST is intended for a receiver port (frames of the
+ * receiver start by \ref CRSF_SYNC_BYTE): the payloads contain many zeros,
+ * which the standard mode takes as broadcast frame starts after a damaged
+ * frame - each one counted as a length / CRC error, a valid frame may wait
+ * behind a bogus length until the stall timeout and a bogus frame passes the
+ * CRC with a probability of 1/256.
+ *
  * \param mode [in]: Sync mode (default \ref CRSF_SYNC_STANDARD)
  */
 void Crsf::TransportLayer::Set_SyncMode( crsf_SyncMode_t mode )
@@ -534,15 +541,17 @@ void Crsf::TransportLayer::Drop_RxBytes( crsf_MsgLength_t count )
  *
  * \param byte [in]: Checked byte
  *
- * \return True for serial sync byte, broadcast address and own address,
- *         always true in \ref CRSF_SYNC_ANY mode
+ * \return True for serial sync byte, broadcast address (not in
+ *         \ref CRSF_SYNC_NO_BROADCAST mode) and own address, always true in
+ *         \ref CRSF_SYNC_ANY mode
  */
 bool Crsf::TransportLayer::Is_SyncByte( uint8_t byte ) const
 {
-    return ( ( CRSF_SYNC_ANY       == syncMode ) ||
-             ( CRSF_SYNC_BYTE      == byte ) ||
-             ( CRSF_ADDR_BROADCAST == byte ) ||
-             ( deviceAddress       == byte )    );
+    return ( ( CRSF_SYNC_ANY            == syncMode      ) ||
+             ( CRSF_SYNC_BYTE           == byte          ) ||
+             ( ( CRSF_ADDR_BROADCAST    == byte     ) &&
+               ( CRSF_SYNC_NO_BROADCAST != syncMode )    ) ||
+             ( deviceAddress            == byte          )    );
 }
 
 

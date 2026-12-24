@@ -54,8 +54,8 @@ void Crsf::AppLayer::Bridge::Task( crsf_Time_t taskTime )
         crsf_Frame_t frame       = {};
         uint8_t      framesCount = 0u;
 
-        while( ( framesPerTaskMax > framesCount                          ) &&
-               ( CRSF_REQUEST_OK  == ports[ portIndex ]->Get_Frame( frame ) ) )
+        for( ; ( framesPerTaskMax > framesCount                          ) &&
+               ( CRSF_REQUEST_OK  == ports[ portIndex ]->Get_Frame( frame ) ); )
         {
             Forward_Frame( frame, static_cast<crsf_BridgePort_t>( portIndex ) );
 

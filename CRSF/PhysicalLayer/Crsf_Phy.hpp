@@ -4,7 +4,7 @@
  * \ingroup Crsf
  * \brief CRSF Physical Layer (PL) interface.
  *
- * Physical layer is implemented by user (see Example/Crsf_Phy_Usart.cpp) and
+ * Physical layer is implemented by user (see Example/CRSFApp_PhyUsart.cpp) and
  * it is used by transport layer. Transport layer works only by polling - the
  * physical layer does not need any callback into the module.
  *

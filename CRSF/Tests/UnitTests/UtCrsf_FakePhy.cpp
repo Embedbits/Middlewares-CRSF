@@ -111,7 +111,9 @@ crsf_MsgLength_t UtCrsf::FakePhy::Get_RxData( uint8_t *buffer, crsf_MsgLength_t 
 
     rxReadCnt++;
 
-    while( ( count < maxLen ) && ( count < rxChunkMax ) && ( rxReadPos < rxWritePos ) )
+    for( ; ( count     < maxLen     ) &&
+           ( count     < rxChunkMax ) &&
+           ( rxReadPos < rxWritePos ); )
     {
         buffer[ count ] = rxStream[ rxReadPos ];
         count++;

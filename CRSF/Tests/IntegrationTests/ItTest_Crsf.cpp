@@ -1160,7 +1160,8 @@ static bool It_Crsf_RunUntil( CONDITION condition, uint32_t timeoutMs )
 
     (void)Tim_Get_Counter( IT_CRSF_REF_TIM, &lastCnt );
 
-    while( ( false == condition() ) && ( timeoutMs > elapsedMs ) )
+    for( ; ( false     == condition() ) &&
+           ( timeoutMs >  elapsedMs   ); )
     {
         (void)Tim_Get_Counter( IT_CRSF_REF_TIM, &actualCnt );
 
@@ -1479,7 +1480,9 @@ static void It_Crsf_Stream_Fill( itCrsf_Stream_t &stream, Crsf::TransportLayer &
 {
     const uint8_t fifoSize = (uint8_t)( sizeof( stream.Len ) / sizeof( stream.Len[ 0u ] ) );
 
-    while( ( framesCnt > stream.SentCnt ) && ( fifoSize > stream.Count ) && ( 0u < transportLayer.Get_TxQueueFreeCnt() ) )
+    for( ; ( framesCnt > stream.SentCnt                      ) &&
+           ( fifoSize  > stream.Count                        ) &&
+           ( 0u        < transportLayer.Get_TxQueueFreeCnt() ); )
     {
         const uint8_t    slot = (uint8_t)( ( stream.Head + stream.Count ) % fifoSize );
         uint8_t          payload[ CRSF_PAYLOAD_MAX_LEN ];

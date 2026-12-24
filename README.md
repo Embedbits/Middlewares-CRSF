@@ -48,8 +48,10 @@ registers.
   CRSF is a byte stream, the physical layer does not detect frame boundaries.
 * **Transport layer** - accepts sync byte `0xC8`, broadcast `0x00` and own
   device address (or any byte in `CRSF_SYNC_ANY` mode for transparent
-  bridge). Length field out of 2 - 62 or invalid CRC drops one byte and the
-  search continues, so a valid frame following a damaged or truncated one is
+  bridge; `CRSF_SYNC_NO_BROADCAST` leaves out `0x00` for a receiver port,
+  whose payloads contain many zeros). Length field out of 2 - 62 or invalid
+  CRC drops one byte and the search continues, so a valid frame following a
+  damaged or truncated one is
   not lost. Incomplete data without a new byte for 5 ms (stall timeout) are
   resynchronized the same way. Frames for transmission are queued
   (`txQueueLen` = 4) and sent one by one; the first frame starts immediately.
@@ -62,11 +64,11 @@ registers.
 ## Integration (flight controller)
 
 The complete working integration is in [Example](Example) - see
-`Example/Crsf_Example.cpp`.
+`Example/CRSFApp.cpp`.
 
 1. **Implement the physical layer** - derive from `Crsf::PhysicalLayer`
-   (example: `Example/Crsf_Phy_Usart.cpp` over the C interface
-   `Example/Crsf_Hal.h`).
+   (example: `Example/CRSFApp_PhyUsart.cpp` over the C interface
+   `Example/CRSFApp_Hal.h`).
 2. **Describe application data** - telemetry callbacks, parameters, commands:
 
    ```cpp
@@ -230,11 +232,17 @@ The component is located in `Middlewares/Core/CRSF` of the project:
 
 ```text
 Middlewares/
-├── CRSF/                    Project handler module - created from Example/,
-│                            owned by the project, never overwritten
+├── CRSFApp/                 Project handler module - created from Example/,
+│   │                        owned by the project, never overwritten
+│   ├── CMakeLists.txt
+│   ├── CRSFApp.cpp          (stack composition, configuration)
+│   ├── CRSFApp_Port.h       (CRSFApp_Init / CRSFApp_Task / CRSFApp_Get_...)
+│   ├── CRSFApp_PhyUsart.*   (physical layer over CRSFApp_Hal.h)
+│   └── CRSFApp_Hal.h        (hardware interface - implement for the board)
 └── Core/CRSF/               This repository
-    ├── CMakeLists.txt       Creates the handler module, adds the stack
-    ├── Example/             Handler module template (library Crsf_Lib)
+    ├── CMakeLists.txt       Creates the handler module, adds the stack and
+    │                        the handler module to the build
+    ├── Example/             Handler module template (library CRSFApp_Lib)
     └── CRSF/                CRSF stack library (CrsfCore_Lib)
         ├── CMakeLists.txt   Library, documentation and unit tests
         ├── AppLayer/
@@ -246,14 +254,36 @@ Middlewares/
 The stack is built by `CRSF/CMakeLists.txt` as library `CrsfCore_Lib`
 (public include directories `AppLayer`, `TransportLayer`, `PhysicalLayer`).
 
-During project configuration the root `CMakeLists.txt` copies `Example/` into
-the handler module folder `Middlewares/CRSF` if the folder does not exist, it
-is empty or it contains only the unmodified module scaffold of EmBi platform.
-Any other content is the project's own handler module and it is left
-untouched. The handler module requires implementation of `Crsf_Hal.h`
-(USART / DMA driver) by the application. When the component is not located in
-`Middlewares/Core` (e.g. standalone unit testing), no handler module is
-created.
+The component creates and wires its handler module itself: the middleware
+import of EmBi platform does not scaffold a handler module for a component
+with `Example/` and writes no line for it into `Middlewares.cmake`. During
+project configuration the root `CMakeLists.txt` checks the handler module
+folder `Middlewares/CRSFApp`:
+
+| State of the project                                                         | Action                                     |
+|------------------------------------------------------------------------------|--------------------------------------------|
+| `CRSFApp/CRSFApp.cpp` exists (example already copied)                        | nothing                                    |
+| Handler module of an older version `CRSF/Crsf_Example.cpp`                   | `CRSFApp` is not created, warning printed  |
+| Unmodified scaffold of an older import (`CRSFApp.c`, empty `CRSFApp_Task`)   | scaffold is replaced by the example        |
+| `CRSFApp` does not exist or it is empty                                      | example is copied                          |
+| Anything else (handler module of the project)                                | nothing, warning is printed                |
+
+The handler module (folder with `CMakeLists.txt`) is added to the build by the
+root `CMakeLists.txt` of the component, after the stack library
+`CrsfCore_Lib`. A project imported by an older middleware import has the line
+`add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/CRSFApp)` in `Middlewares.cmake` -
+the handler module is then added by that line, not by the component. The
+handler module requires implementation of `CRSFApp_Hal.h` (USART / DMA
+driver) by the application. When the component is not located in
+`Middlewares/Core` or when it is configured by standalone unit testing
+(`UNIT_TEST_MODULE_PATH`), no handler module is created.
+
+The handler module of an older version of the component (`Middlewares/CRSF`,
+files `Crsf_Example.*`, `Crsf_Hal.h`, `Crsf_Phy_Usart.*`, functions
+`CrsfExample_*`, `Crsf_Hal_*`) is migrated by renaming it to `CRSFApp`
+(`CRSFApp.cpp`, `CRSFApp_Port.h`, `CRSFApp_Hal.h`, `CRSFApp_PhyUsart.*`,
+functions `CRSFApp_*`, `CRSFApp_Hal_*`, library `CRSFApp_Lib`) or by deleting
+it to get the new example.
 
 Footprint (arm-none-eabi-g++ 14.3, Cortex-M33, `-Os`): approx. 9.7 kB flash for
 the module, no static RAM (objects are instantiated by the application; the

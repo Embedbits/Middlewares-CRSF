@@ -1,17 +1,17 @@
 /**
- * \defgroup Crsf Crsf
- * \brief Crsf module
+ * \defgroup CRSFApp CRSFApp
+ * \brief CRSF handler module - project side of CRSF middleware
  */
 
 /**
  * \author Mr.Nobody
- * \file Crsf_Example.h
- * \ingroup Crsf
+ * \file CRSFApp_Port.h
+ * \ingroup CRSFApp
  * \brief Example of CRSF integration on flight controller side (C interface).
  */
 
-#ifndef CRSF_EXAMPLE_CRSF_EXAMPLE_H
-#define CRSF_EXAMPLE_CRSF_EXAMPLE_H
+#ifndef CRSFAPP_CRSFAPP_PORT_H
+#define CRSFAPP_CRSFAPP_PORT_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,22 +22,22 @@ extern "C" {
 /* ======================== EXPORTED FUNCTIONS ============================== */
 
 /** Configures CRSF stack (call once before the first task) */
-void             CrsfExample_Init           ( void );
+void             CRSFApp_Init           ( void );
 
 /** Cyclic task, recommended period 1 ms */
-void             CrsfExample_Task           ( crsf_Time_t taskTimeMs );
+void             CRSFApp_Task           ( crsf_Time_t taskTimeMs );
 
 /** Returns state of RC link (CRSF_LINK_LOST = failsafe) */
-crsf_LinkState_t CrsfExample_Get_LinkState  ( void );
+crsf_LinkState_t CRSFApp_Get_LinkState  ( void );
 
 /** Returns pulse width of channel 0 - 15 in us */
-int32_t          CrsfExample_Get_ChannelUs  ( uint8_t channelIndex );
+int32_t          CRSFApp_Get_ChannelUs  ( uint8_t channelIndex );
 
 /** Updates battery telemetry (voltage and current in 0.1 V / 0.1 A, capacity in mAh) */
-void             CrsfExample_Set_Battery    ( int16_t voltageDv, int16_t currentDa, uint32_t capacityMah, uint8_t remainingPct );
+void             CRSFApp_Set_Battery    ( int16_t voltageDv, int16_t currentDa, uint32_t capacityMah, uint8_t remainingPct );
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* CRSF_EXAMPLE_CRSF_EXAMPLE_H */
+#endif /* CRSFAPP_CRSFAPP_PORT_H */

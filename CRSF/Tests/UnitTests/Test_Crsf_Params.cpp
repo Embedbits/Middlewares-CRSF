@@ -156,7 +156,7 @@ static void ReadEntry( uint8_t paramNumber )
     uint8_t chunk     = 0u;
     uint8_t remaining = ReadChunk( paramNumber, chunk );
 
-    while( 0u < remaining )
+    for( ; 0u < remaining; )
     {
         chunk++;
 

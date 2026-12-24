@@ -87,12 +87,12 @@ namespace UtCrsf
             core.Task( taskTime );
         }
 
-        /** Runs count of application core tasks */
-        void Run( uint8_t tasksCount = 1u )
+        /** Runs count of application core tasks, each with the elapsed time (default task period) */
+        void Run( uint8_t tasksCount = 1u, crsf_Time_t elapsedTime = taskTime )
         {
             for( uint8_t taskIndex = 0u; tasksCount > taskIndex; taskIndex++ )
             {
-                core.Task( taskTime );
+                core.Task( elapsedTime );
             }
         }
 

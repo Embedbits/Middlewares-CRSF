@@ -282,7 +282,7 @@ void Crsf::PayloadReader::Get_String( char * const text, crsf_MsgLength_t textSi
         /* String is present */
     }
 
-    while( true == reading )
+    for( ; true == reading; )
     {
         const char character = static_cast<char>( Get_U8() );
 
@@ -499,7 +499,7 @@ crsf_MsgLength_t Crsf::Codec::Encode_RcChannels( const crsf_RcChannels_t &data, 
             bitBuffer |= static_cast<uint32_t>( channelValue ) << bitsCount;
             bitsCount += CRSF_RC_CHANNEL_BITS;
 
-            while( crsf_BitsInByte <= bitsCount )
+            for( ; crsf_BitsInByte <= bitsCount; )
             {
                 payload[ payloadLen ] = static_cast<uint8_t>( bitBuffer & crsf_ByteMask );
                 payloadLen++;
@@ -910,7 +910,7 @@ crsf_RequestState_t Crsf::Codec::Decode_RcChannels( const uint8_t * const payloa
 
         for( uint8_t channelIndex = 0u; CRSF_RC_CHANNELS_CNT > channelIndex; channelIndex++ )
         {
-            while( CRSF_RC_CHANNEL_BITS > bitsCount )
+            for( ; CRSF_RC_CHANNEL_BITS > bitsCount; )
             {
                 bitBuffer |= static_cast<uint32_t>( payload[ byteIndex ] ) << bitsCount;
                 bitsCount += crsf_BitsInByte;
